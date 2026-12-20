@@ -14,7 +14,7 @@ import karyu_tech_news.script.runner as runner_module
 from karyu_tech_news.config import SourceCategory, SourceConfig, SourceTier
 from karyu_tech_news.edit.judge import JudgedTopic, Tone
 from karyu_tech_news.edit.prescore import ScoredCandidate
-from karyu_tech_news.llm.client import LLMResponse
+from karyu_tech_news.llm.client import LLMError, LLMResponse
 from karyu_tech_news.llm.profile import LLMProfile, ResolvedRoles
 from karyu_tech_news.script.fallback import METHOD_TEMPLATE, TopicScriptResult
 from karyu_tech_news.script.ruby import load_auto_readings
@@ -608,3 +608,30 @@ def test_drop_overflow_templates_no_templates_returns_all_kept() -> None:
 
     assert kept == results
     assert dropped == []
+
+
+def test_run_draft_aborts_without_saving_when_all_writer_calls_raise_llm_error(
+    session: Session,
+) -> None:
+    _seed_items(session)
+    writer = MagicMock()
+    writer.chat.side_effect = LLMError("offline")
+    with pytest.raises(LLMError, match="all writer LLM calls failed"):
+        run_draft(
+            session, editor=_client(EDITOR_JSON), writer=writer, roles=_roles(), variant="A", now=NOW
+        )
+    assert writer.chat.call_count == 4
+    assert session.scalars(select(EpisodeDraft)).all() == []
+
+
+def test_run_draft_partial_writer_llm_error_keeps_fail_open(session: Session) -> None:
+    _seed_items(session)
+    writer = MagicMock()
+    writer.chat.side_effect = [
+        LLMError("offline"), LLMError("offline"), LLMResponse(content=VALID_BODY)
+    ]
+    result = run_draft(
+        session, editor=_client(EDITOR_JSON), writer=writer, roles=_roles(), variant="A", now=NOW
+    )
+    assert result is not None
+    assert result.method_counts == {"llm": 1, "template": 1}

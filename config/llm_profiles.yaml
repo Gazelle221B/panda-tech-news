@@ -28,7 +28,7 @@ profiles:
     temperature: 0.2
     notes: "Token Plan サブスク前提。editor (スコアリング/編集判定) 候補。"
 
-  # ---- OpenAI GPT-5.6 Luna (編集判定の新第一候補: データ共有キャンペーン枠, T64/Issue #70) ----
+  # ---- OpenAI GPT-5.6 Luna (編集判定の旧第一候補、現在は手動切替用: データ共有キャンペーン枠, T64/Issue #70) ----
   - label: openai-luna
     provider: openai_compatible
     api_key_env: OPENAI_API_KEY

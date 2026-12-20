@@ -22,6 +22,7 @@
 | [0006](./ADR-0006-tts-irodori-abstraction.md) | TTS は Irodori-TTS v3 主軸 + 抽象化レイヤー | Accepted (実装は 2) | 2 | `TTSEngine` で差し替え可能に。HAL 人格は TTS 非依存 |
 | [0007](./ADR-0007-youtube-httpx-cli-approval.md) | YouTube 配信は httpx 直叩き + CLI 承認フロー | Accepted (実装は 3) | 3 | SDK・Discord Bot 不採用。OAuth refresh token + resumable upload を httpx で直接実装、公開は `karyu approve` |
 | [0008](./ADR-0008-append-log-sharding.md) | 追記型共有ログを1チケット1ファイルへシャーディング | Accepted (発効: PR #33 人間マージ時点) | 全体 (運用) | TEST_LOG/REVIEW_REPORT/QA_REPORT への並行追記が並行PRを必然的にコンフリクトさせる問題を解消。`docs/test-logs/` 等へ移行 |
+| [0009](./ADR-0009-linux-local-llm-single-model.md) | ローカル単一 GPU でのモデル共有 | Accepted | 運用 | 0005 を一部上書きし、編集・執筆間の VRAM 切替を回避 |
 
 ## スプリント別の効き方
 
@@ -41,4 +42,5 @@ ADR-0004 (RSSHub) ─────┼─ collect/deliver の外部依存方針
 ADR-0005 (LLM役割) ────┼─ edit/script の抽象化 (1B)
 ADR-0006 (TTS) ────────┘─ tts の抽象化 (2)
 ADR-0008 (ログシャーディング) ─ 全スプリント共通の証跡運用
+ADR-0009 (ローカル単一 GPU) ─ ADR-0005 の単一モデル共有に関する判断のみ上書き
 ```

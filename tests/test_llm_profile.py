@@ -234,7 +234,7 @@ def test_profile_connection_options() -> None:
     assert custom.check_llama_swap_busy is True
 
 
-@pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
+@pytest.mark.parametrize("timeout", [True, False, 0, -1, float("inf"), float("nan")])
 def test_profile_rejects_invalid_timeout(timeout: float) -> None:
     with pytest.raises(ValidationError, match="timeout_seconds"):
         LLMProfile.model_validate(_profile_dict(timeout_seconds=timeout))

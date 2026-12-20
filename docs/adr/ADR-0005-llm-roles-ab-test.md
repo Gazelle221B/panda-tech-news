@@ -1,7 +1,7 @@
 # ADR-0005: LLM 役割分担 (editor/writer) を A/B/C 検証で確定する
 
 - 日付: 2026-05-28
-- ステータス: Accepted (検証は Sprint 1B)
+- ステータス: Accepted (検証は Sprint 1B。ローカル単一 GPU 運用での単一モデル共有については [ADR-0009](./ADR-0009-linux-local-llm-single-model.md) が一部上書き)
 - 関連: [requirements-v1.0.md](../requirements-v1.0.md) §8.9 FR-083, §5.3, [meeting.md](../meeting.md), [config/llm_profiles.yaml](../../config/llm_profiles.yaml)
 
 ## 背景

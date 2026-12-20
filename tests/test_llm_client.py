@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from karyu_tech_news.llm.client import (
+    CONNECT_TIMEOUT_SECONDS,
     MAX_RETRIES,
     TIMEOUT_SECONDS,
     LLMClient,
@@ -114,7 +115,7 @@ def test_chat_success(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_post.assert_called_once()
     args, kwargs = mock_post.call_args
     assert args[0] == "https://api.example.com/v1/chat/completions"
-    assert kwargs["timeout"] == TIMEOUT_SECONDS
+    assert kwargs["timeout"] == httpx.Timeout(TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
     body = kwargs["json"]
     assert body["model"] == "deepseek-chat"
     assert body["max_tokens"] == 1800
@@ -449,7 +450,7 @@ def test_local_request_options(monkeypatch: pytest.MonkeyPatch) -> None:
     post.assert_called_once()
     assert post.call_args.args[0] == "http://localhost:8080/v1/chat/completions"
     assert "Authorization" not in post.call_args.kwargs["headers"]
-    assert post.call_args.kwargs["timeout"] == 240
+    assert post.call_args.kwargs["timeout"] == httpx.Timeout(240, connect=CONNECT_TIMEOUT_SECONDS)
 
 
 @pytest.mark.parametrize("prefix", ["<think>x</think>", "<think>x</think>y</think>"])
@@ -514,3 +515,61 @@ def test_gpu_check_allows_post(state: str, checks: int) -> None:
         client.chat("s", "u")
     assert get.call_count == checks
     post.assert_called_once()
+
+
+@pytest.mark.parametrize("url", ["http://host:notaport/v1", "http://[::1/v1", "http:///v1"])
+def test_invalid_override_is_redacted(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_LLM_BASE_URL", url)
+    with pytest.raises(LLMError, match="TEST_LLM_BASE_URL") as exc:
+        resolve_base_url(_profile(base_url_env="TEST_LLM_BASE_URL"))
+    assert url not in str(exc.value)
+
+
+def test_short_read_timeout_also_limits_connect() -> None:
+    client = LLMClient(_profile(api_key_env="", timeout_seconds=1.5))
+    with patch("httpx.post", return_value=_mock_resp(_chat_response_json())) as post:
+        client.chat("s", "u")
+    assert post.call_args.kwargs["timeout"] == httpx.Timeout(1.5, connect=1.5)
+
+
+def test_non_json_success_retried_and_wrapped() -> None:
+    resp = httpx.Response(200, text="not JSON", request=httpx.Request("POST", "https://example.org"))
+    with patch("httpx.post", return_value=resp) as post, pytest.raises(LLMError) as exc:
+        LLMClient(_ollama_profile()).chat("s", "u")
+    assert post.call_count == MAX_RETRIES + 1
+    assert isinstance(exc.value.__cause__, ValueError)
+
+
+def test_unclosed_think_is_empty() -> None:
+    resp = _mock_resp(_chat_response_json("  <think>thinking forever"))
+    with patch("httpx.post", return_value=resp), pytest.raises(LLMError, match="empty"):
+        LLMClient(_ollama_profile()).chat("s", "u")
+
+
+def test_running_non_object_without_v1_fails_open() -> None:
+    root = "http://localhost:8080"
+    client = LLMClient(_profile(api_key_env="", base_url=root, check_llama_swap_busy=True))
+    resp = httpx.Response(200, json=[], request=httpx.Request("GET", root + "/running"))
+    with patch("httpx.get", return_value=resp) as get, patch("httpx.post") as post:
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    get.assert_called_once_with(root + "/running", timeout=5)
+    post.assert_called_once()
+
+
+def test_queue_server_failure_warns_and_allows_post(caplog: pytest.LogCaptureFixture) -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            httpx.Response(500, request=httpx.Request("GET", "https://example.org/comfyui/queue")),
+        ]
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    post.assert_called_once()
+    assert any(
+        record.levelname == "WARNING"
+        and record.message
+        == "llama-swap busy check failed (fail-open, profile=deepseek): HTTPStatusError"
+        for record in caplog.records
+    )

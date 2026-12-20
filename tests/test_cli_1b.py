@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
+from karyu_tech_news.llm.client import LLMError
 from karyu_tech_news.main import app
 
 runner = CliRunner()
@@ -38,6 +40,7 @@ def test_draft_without_api_key_exits_1(
 
     assert result.exit_code == 1
     assert "API key env var not set" in result.output
+    assert "LINUX_LLM_BASE_URL / API キー" in result.output
 
 
 def test_draft_unknown_variant_exits_1(tmp_path: Path) -> None:
@@ -62,3 +65,11 @@ def test_setup_logging_suppresses_httpx_url_logs() -> None:
 
     setup_logging("INFO")
     assert logging.getLogger("httpx").level == logging.WARNING
+
+
+def test_draft_exits_1_when_all_writer_calls_fail(tmp_path: Path) -> None:
+    error = LLMError("all writer LLM calls failed")
+    with patch("karyu_tech_news.script.runner.run_draft", side_effect=error):
+        result = runner.invoke(app, ["draft", "--db-path", str(tmp_path / "state.db")])
+    assert result.exit_code == 1
+    assert f"ERROR: {error}" in result.stderr

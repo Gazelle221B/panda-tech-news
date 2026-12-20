@@ -446,7 +446,8 @@ def draft(
         except LLMError as exc:
             typer.secho(f"ERROR: {exc}", fg=typer.colors.RED, err=True)
             typer.secho(
-                "API キーを .env に設定するか、--dry-run で候補のみ確認してください",
+                ".env の LLM 設定 (LINUX_LLM_BASE_URL / API キー) を確認するか、"
+                "--dry-run で候補のみ確認してください",
                 fg=typer.colors.YELLOW,
                 err=True,
             )
@@ -470,16 +471,20 @@ def draft(
                     err=True,
                 )
 
-        result = run_draft(
-            session,
-            editor=editor,
-            writer=writer,
-            roles=roles,
-            variant=variant,
-            now=now,
-            lookback_hours=lookback_hours,
-            auto_reading_dict_path=auto_reading_dict_path,
-        )
+        try:
+            result = run_draft(
+                session,
+                editor=editor,
+                writer=writer,
+                roles=roles,
+                variant=variant,
+                now=now,
+                lookback_hours=lookback_hours,
+                auto_reading_dict_path=auto_reading_dict_path,
+            )
+        except LLMError as exc:
+            typer.secho(f"ERROR: {exc}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1) from exc
         if result is None:
             typer.secho(
                 "draft を生成できません: 候補がないか、全候補が編集ゲートで不採用 "
@@ -627,7 +632,9 @@ def produce(
                 auto_reading_path = Path(tts_cfg["auto_reading_dict"])
             caption = tts_cfg.get("caption") or None
             asr_gate_enabled = bool(tts_cfg.get("asr_gate", False))
-            asr_judge_profile_label = str(tts_cfg.get("asr_judge_profile") or DEFAULT_ASR_JUDGE_PROFILE)
+            asr_judge_profile_label = str(
+                tts_cfg.get("asr_judge_profile") or asr_judge_profile_label
+            )
             min_sentence_chars = int(tts_cfg.get("min_sentence_chars") or 0)
         except Exception as exc:  # noqa: BLE001
             typer.secho(

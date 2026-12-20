@@ -47,6 +47,13 @@ class LLMProfile(BaseModel):
     extra_body: dict[str, Any] | None = None
     notes: str = ""
 
+    @field_validator("timeout_seconds", mode="before")
+    @classmethod
+    def reject_bool_timeout(cls, v: object) -> object:
+        if isinstance(v, bool):
+            raise ValueError("timeout_seconds must be a number, not bool")
+        return v
+
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, v: str) -> str:

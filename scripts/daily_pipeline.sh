@@ -6,9 +6,9 @@
 #
 # 設計方針:
 #   - 各 CLI は内部で fail-open (1 ソース失敗で止めない / Discord 失敗で collect を fail させない)。
-#     本スクリプトはその思想を引き継ぎ、1 段が失敗しても次段へ進む (set -e は使わない)。
+#     collect が失敗しても draft へ進む (set -e は使わない)。
 #     ただし最終 produce の品質ゲート失敗は、通知と cleanup 後に非 0 終了して外部監視へ伝える。
-#   - 段間は SQLite で疎結合 (collect→store←deliver)。draft が失敗しても produce は直近 draft を使える。
+#   - draft 失敗時は通知し、前回台本の再配信を防ぐため produce / publish をスキップする。
 #   - Irodori サーバ (ローカル) は produce に必須。未起動なら起動し health を待ち、本ジョブが
 #     起動した場合のみ終了時に停止する (外部起動分は残す)。
 #   - launchd は最小環境で動くため PATH / cwd / 必要 env をすべて明示する。
@@ -321,7 +321,7 @@ run_step() {
     return 0
   else
     local rc=$?
-    log "WARNING: ${label} 失敗 (rc=${rc}) — fail-open で次段へ"
+    log "WARNING: ${label} 失敗 (rc=${rc})"
     return "$rc"
   fi
 }
@@ -425,23 +425,30 @@ backup_state_db
 
 run_step "collect" "$UV" run python -m karyu_tech_news collect --post
 run_step "draft"   "$UV" run python -m karyu_tech_news draft --variant A --post
-
-# T55 (Issue #49): produce 前の資源プリフライト。閾値超過なら produce を実行せずスキップする
-# (音声ゼロを success 扱いしない既存方針を維持: rc は非 0 で終了する)。
-if resources_ok; then
-  run_step "produce" "$UV" run python -m karyu_tech_news produce --engine irodori-tts-v3 --post
-  PRODUCE_RC=$?
+DRAFT_RC=$?
+if [ "$DRAFT_RC" -ne 0 ]; then
+  log "produce スキップ (draft rc=${DRAFT_RC} — 当日台本が無いまま前回台本を再配信しない)"
+  notify_failure "draft" "$DRAFT_RC" "$LOG"
+  PRODUCE_RC="$DRAFT_RC"
+  FINAL_RC="$DRAFT_RC"
 else
-  PRODUCE_RC=97  # 資源不足スキップの専用 rc (実 produce 失敗と区別するための sentinel)
-fi
-FINAL_RC=0
-if [ "$PRODUCE_RC" -ne 0 ]; then
-  if [ "$PRODUCE_RC" -eq 97 ]; then
-    notify_failure "資源不足のため produce をスキップ (swap=${RESOURCE_SWAP_USED_MB}M, load=${RESOURCE_LOAD_1MIN})" "$PRODUCE_RC" "$LOG" "$(build_resource_guard_message "$LOG")"
+  # T55 (Issue #49): produce 前の資源プリフライト。閾値超過なら produce を実行せずスキップする
+  # (音声ゼロを success 扱いしない既存方針を維持: rc は非 0 で終了する)。
+  if resources_ok; then
+    run_step "produce" "$UV" run python -m karyu_tech_news produce --engine irodori-tts-v3 --post
+    PRODUCE_RC=$?
   else
-    notify_failure "produce" "$PRODUCE_RC" "$LOG"
+    PRODUCE_RC=97  # 資源不足スキップの専用 rc (実 produce 失敗と区別するための sentinel)
   fi
-  FINAL_RC="$PRODUCE_RC"
+  FINAL_RC=0
+  if [ "$PRODUCE_RC" -ne 0 ]; then
+    if [ "$PRODUCE_RC" -eq 97 ]; then
+      notify_failure "資源不足のため produce をスキップ (swap=${RESOURCE_SWAP_USED_MB}M, load=${RESOURCE_LOAD_1MIN})" "$PRODUCE_RC" "$LOG" "$(build_resource_guard_message "$LOG")"
+    else
+      notify_failure "produce" "$PRODUCE_RC" "$LOG"
+    fi
+    FINAL_RC="$PRODUCE_RC"
+  fi
 fi
 
 # --- Sprint 3 (T41): YouTube 限定公開配信 (オプトイン。既定 off) ---

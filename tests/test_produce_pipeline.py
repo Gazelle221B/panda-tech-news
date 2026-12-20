@@ -2025,3 +2025,19 @@ esac
     assert "WARNING: produce 失敗 (rc=7)" in log_text
     assert "produce 失敗通知: 処理完了" in log_text
     assert "日次パイプライン終了 (rc=7" in log_text
+
+
+def test_produce_defaults_to_linux_local_asr_judge(tmp_path: Path) -> None:
+    from karyu_tech_news.llm.asr_judge import DEFAULT_ASR_JUDGE_PROFILE
+
+    db = tmp_path / "state.db"
+    _seed_draft(db)
+    persona = tmp_path / "hal_persona.yaml"
+    persona.write_text("tts:\n  primary_engine: mock\n  asr_gate: true\n", encoding="utf-8")
+    with patch("karyu_tech_news.llm.asr_judge.build_llm_asr_judge") as build:
+        # 判定器の構築時点で終了し、音声合成や Whisper を実行しない。
+        build.side_effect = RuntimeError("judge constructed")
+        result = runner.invoke(app, ["produce", "--db-path", str(db), "--persona", str(persona)])
+    assert result.exception is build.side_effect
+    assert DEFAULT_ASR_JUDGE_PROFILE == "linux-local"
+    build.assert_called_once_with(DEFAULT_ASR_JUDGE_PROFILE)

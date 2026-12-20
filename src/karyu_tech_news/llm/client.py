@@ -21,6 +21,7 @@ from karyu_tech_news.llm.profile import LLMProfile, LLMProvider
 logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 60
+CONNECT_TIMEOUT_SECONDS = 10.0
 LLAMA_SWAP_CHECK_TIMEOUT_SECONDS = 5.0
 MAX_RETRIES = 2
 
@@ -58,10 +59,16 @@ def resolve_base_url(profile: LLMProfile) -> str:
     if profile.base_url_env:
         override = os.getenv(profile.base_url_env, "").strip().rstrip("/")
         if override:
-            if not override.startswith(("http://", "https://")):
+            try:
+                parsed = httpx.URL(override)
+            except httpx.InvalidURL:
+                raise LLMError(
+                    f"Invalid base URL in env var {profile.base_url_env} (profile={profile.label})"
+                ) from None
+            if parsed.scheme not in ("http", "https") or not parsed.host:
                 raise LLMError(
                     f"Invalid base URL in env var {profile.base_url_env} "
-                    f"(must start with http:// or https://, profile={profile.label})"
+                    f"(must be http:// or https:// with host, profile={profile.label})"
                 )
             return override
     return profile.base_url
@@ -70,6 +77,8 @@ def resolve_base_url(profile: LLMProfile) -> str:
 def _strip_think_tags(text: str) -> str:
     if "</think>" in text:
         return text.rsplit("</think>", 1)[-1].strip()
+    if text.lstrip().startswith("<think>"):
+        return ""
     return text
 
 
@@ -113,8 +122,12 @@ class LLMClient:
                     f"llama-swap GPU busy with {busy} ComfyUI job(s); "
                     f"skipping request (profile={self.profile.label})"
                 )
-        except (httpx.HTTPError, httpx.TimeoutException, ValueError):
-            logger.debug("llama-swap busy check failed (profile=%s)", self.profile.label)
+        except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
+            logger.warning(
+                "llama-swap busy check failed (fail-open, profile=%s): %s",
+                self.profile.label,
+                type(exc).__name__,
+            )
 
     def chat(
         self,
@@ -175,18 +188,19 @@ class LLMClient:
         self, url: str, body: dict[str, Any], headers: dict[str, str]
     ) -> Any:
         """一過性の失敗 (接続断・5xx/429) を想定し最大 MAX_RETRIES 回リトライ (要件 §9.3)."""
-        timeout = (
+        read_timeout = (
             self.profile.timeout_seconds
             if self.profile.timeout_seconds is not None
             else TIMEOUT_SECONDS
         )
+        timeout = httpx.Timeout(read_timeout, connect=min(CONNECT_TIMEOUT_SECONDS, read_timeout))
         last_exc: Exception | None = None
         for attempt in range(MAX_RETRIES + 1):
             try:
                 resp = httpx.post(url, json=body, headers=headers, timeout=timeout)
                 resp.raise_for_status()
                 return resp.json()
-            except (httpx.HTTPError, httpx.TimeoutException) as exc:
+            except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
                 last_exc = exc
                 if attempt < MAX_RETRIES:
                     logger.info(

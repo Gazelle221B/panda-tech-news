@@ -8,7 +8,8 @@ fail-open:
   candidate のまま続行する (T61, Issue #61: edit/enrich.py)
 - editor の JSON が崩れた日も neutral 判定にフォールバックして番組を出す
   (json_stable=False を llm_runs に記録し、A/B/C 評価に反映)
-- writer の違反は generate_with_fallback (T18) がテンプレで吸収する
+- writer の違反は generate_with_fallback (T18) がテンプレで吸収する。
+  ただし全呼び出しが LLMError の場合は台本を保存せず中断する。
 - writer が本文に埋め込んだインライン読み注釈 (T56, Issue #52) の抽出失敗は
   当該トピックの本文をそのまま残して続行する (_extract_ruby_from_results)
 - T18 テンプレ (無内容な最終防衛) が生成されたトピックは、合計本数が MIN_TOPICS
@@ -279,6 +280,11 @@ def run_draft(
         return None
 
     results = [(topic, generate_with_fallback(writer_rec, topic)) for topic in arranged]
+    if writer_rec.calls > 0 and writer_rec.errors == writer_rec.calls:
+        raise LLMError(
+            f"all writer LLM calls failed ({writer_rec.errors}/{writer_rec.calls}); "
+            "aborting draft without saving empty template episode"
+        )
     results, ruby_mapping = _extract_ruby_from_results(results)
     if ruby_mapping:
         append_auto_readings(auto_reading_dict_path, ruby_mapping)
