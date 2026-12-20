@@ -11,7 +11,7 @@ services:
     image: diygod/rsshub:latest
     container_name: karyu-rsshub
     ports:
-      - "1200:1200"
+      - "127.0.0.1:1200:1200"  # ループバックだけで待ち受ける (ADR-0011)。Linux 機では tailscale serve で tailnet に公開する
     environment:
       NODE_ENV: production
       CACHE_TYPE: memory
