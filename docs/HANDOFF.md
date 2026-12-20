@@ -1,46 +1,40 @@
-# 引き継ぎ書 (HANDOFF) — 2026-07-12 更新 (Sprint 3 マージ済、全スプリントのコード完成)
+# 引き継ぎ書 (HANDOFF) — 2026-12-21 更新
 
 > **これは時点スナップショットである** (いずれ陳腐化する)。恒久的な運用手順は [ORCHESTRATION_RUNBOOK.md](./ORCHESTRATION_RUNBOOK.md)、真の進捗記憶は [PROJECT_STATE.md](./PROJECT_STATE.md)。
 > 用途: オーケストレーター交代時に「今どこで・次に何をすべきか」を 5 分で把握する。
 
 ## 1. 30 秒サマリー
 
-**華流テック通信 (中華圏テック AI ポッドキャストのニュース番組) は、ロードマップ全スプリント (1A 収集 / 1B LLM 編集・台本 / 2 音声化 / 3 配信) のコードが main 到達済み。** 収集 → LLM 編集 → 台本 → TTS (Irodori 600M VoiceDesign) → mp3 完パケ → 波形動画 mp4 → YouTube 限定公開 → Discord 朝確認 → approve 公開、の v0.5 経路まで実装完了 ([PR #25](https://github.com/Gazelle221B/panda-tech-news/pull/25) を 2026-07-12 マージ、人間 Go + 自律許可は PR コメントに記録)。**日次自動配信は T44 恒常スケジューラ (平日 Weekday launchd) が導入・稼働中** (正式決定の記録のみ [#40](https://github.com/Gazelle221B/panda-tech-news/issues/40) で待ち)。**残る人間タスク・判断は全件 GitHub Issue 化済み (#34〜#42, `human-decision` ラベル)** — YouTube の実配信開始だけが人間のアカウント操作 ([#35](https://github.com/Gazelle221B/panda-tech-news/issues/35)) を待っている。
+**華流テック通信は、平日 06:30 に無人で配信している。** Windows 機のタスクスケジューラが `scripts/daily_pipeline.sh` を実行し、収集 → 台本 → 音声 → Discord → YouTube 限定公開まで進める。公開 (public) は人間の `approve` だけ。
 
-- **fresh 品質ゲート実測 (2026-07-12, PR #25 マージ直前)**: `uv run pytest` **538 passed, 1 skipped** / `uv run ruff check .` clean / `uv run mypy src tests` **strict clean (82 files)** / shellcheck / uv lock 緑。
-- **次のアクション**: [`human-decision` Issues](https://github.com/Gazelle221B/panda-tech-news/issues?q=is%3Aissue+is%3Aopen+label%3Ahuman-decision) の消化。筆頭は [#35 YouTube OAuth セットアップ + 実アップロード smoke](https://github.com/Gazelle221B/panda-tech-news/issues/35) と [#34 T32 人間試聴](https://github.com/Gazelle221B/panda-tech-news/issues/34)。AI 側で拾える実装タスクは [#42 notify_failure 表示バグ](https://github.com/Gazelle221B/panda-tech-news/issues/42) のみ。
+2026-12-21 から外部の AI API を使わない。LLM と音声処理は Linux 機で動く。同日朝の初回本番は 8 分 26 秒で成功した。
 
-## 2. 完成済み (動くもの)
+## 2. どこで何が動いているか
 
-| フェーズ | 状態 | 証跡 |
+| 処理 | 場所 | 詳細 |
 |---|---|---|
-| Sprint 1A (収集基盤) | ✅ 完全終了。3 日連続稼働・Discord HTTP 204 | TEST_LOG (凍結), PR #1-9 |
-| Sprint 1B (LLM 編集・台本) | ✅ 完全終了 (PR #10/#11/#12)。variant A 本番配信中 | REVIEW_REPORT / QA_REPORT (凍結) |
-| Sprint 2 (音声化) | ✅ 完了 (T23-T31, PR #13-#19)。Irodori 600M VoiceDesign・-16LUFS・mp3 完パケ・Discord 配信 | PROJECT_STATE 改訂履歴 |
-| 音声品質・運用ハードニング | ✅ T33-T37 / T42-T49 マージ済み (PR #22-#24, #26-#33)。無音/clip/LUFS gate・読み辞書・DTO 境界・ADR-0008 ログシャーディング | 各チケットログ |
-| **Sprint 3 (配信)** | ✅ **main 到達 (T38-T41, PR #25, 2026-07-12)**。波形動画・YouTube 限定公開 (public は人間 approve のみ)・AI 開示強制・朝確認フロー・PUBLISH_YOUTUBE opt-in | docs/test-logs/2026-07-06-T38-sprint3.md, docs/review-reports/ + docs/qa-reports/ の 2026-07-12 ログ |
-| 日次自動配信 | ✅ **T44 恒常スケジューラ (平日) 導入・稼働中** + T47 state.db バックアップ (PR #29) | `launchctl list` 実機確認 2026-07-12 |
+| 進行・収集・投稿 | Windows 機 | タスク `karyu-daily-pipeline` (平日 06:30)。ログは `data/logs/daily_*.log` |
+| 選定・執筆・ASR の曖昧判定 | Linux 機 | llama-swap の 3 モデル ([ADR-0009](./adr/ADR-0009-linux-local-llm-multi-model.md))。接続先は `.env` の `LINUX_LLM_BASE_URL` |
+| 音声合成・文字起こし | Linux 機 (CPU) | systemd ユーザーサービス `panda-tts` (Irodori v5) / `panda-asr` (Cohere Transcribe 2.0) ([ADR-0010](./adr/ADR-0010-linux-cpu-tts-asr.md))。設置手順は `docs/test-logs/2026-12-21-T70-linux-audio.md` |
+| RSSHub | Linux 機 (Docker) | `~/panda-rsshub` の `karyu-rsshub`。Windows 機は `.env` の `RSSHUB_BASE_URL` で指す ([ADR-0011](./adr/ADR-0011-rsshub-on-linux.md)) |
+| 音声の予備 | Windows 機 | Irodori v3 と Whisper。音声サービスが応答しない日だけ使う |
 
-## 3. 作業中
+Linux 機ごと止まった日は配信しない (オーナー決定)。Mac mini の旧 launchd ジョブは停止済み。
 
-- なし (実装レーンはすべて main 到達済み。オープン PR ゼロ)
+## 3. 作業中・次の作業
 
-## 4. 人間判断待ち — GitHub Issues が正 (2026-07-12 移行)
+- [#103](https://github.com/Gazelle221B/panda-tech-news/issues/103) `main.py` の分割: 新しい構成で平日 3 回続けて完走してから、`produce` → `publish` の順に別 PR で行う。`tests/` は変えない。
+- RSSHub: Windows 機の Docker Desktop が止まり、12 月は 3 ソースが毎回失敗していた。Linux 機へ移した (ADR-0011)。12/22 の本番で収集が 9/10 になるかを確かめる。
 
-[`human-decision` ラベル](https://github.com/Gazelle221B/panda-tech-news/issues?q=is%3Aissue+is%3Aopen+label%3Ahuman-decision): [#34](https://github.com/Gazelle221B/panda-tech-news/issues/34) T32 試聴 / [#35](https://github.com/Gazelle221B/panda-tech-news/issues/35) YouTube OAuth / [#36](https://github.com/Gazelle221B/panda-tech-news/issues/36) BGM ライセンス / [#37](https://github.com/Gazelle221B/panda-tech-news/issues/37) variant 既定 / [#38](https://github.com/Gazelle221B/panda-tech-news/issues/38) Game/Subculture ソース / [#39](https://github.com/Gazelle221B/panda-tech-news/issues/39) 挨拶フレーズ / [#40](https://github.com/Gazelle221B/panda-tech-news/issues/40) 日次恒久運用の記録 / [#41](https://github.com/Gazelle221B/panda-tech-news/issues/41) gemini CLI。実装タスク: [#42](https://github.com/Gazelle221B/panda-tech-news/issues/42) (bug)。
+## 4. 引き継ぐ人/AI が最初にやること
 
-## 5. 引き継ぐ人/AI が最初にやること
+1. [ORCHESTRATION_RUNBOOK.md](./ORCHESTRATION_RUNBOOK.md) §1 の起動シーケンスを実行する。
+2. Windows 機の当日のログで、朝の配信が成功したかを確かめる。
+3. `gh issue list` と `gh pr list` で残タスクを確かめる。
+4. 実装とレビューは別会社のモデルに分ける。2026-12-21 のオーナー指示により、判断が必要なものは Claude Fable 5.2 に聞いて自律的に進めてよい。
 
-1. [ORCHESTRATION_RUNBOOK.md](./ORCHESTRATION_RUNBOOK.md) §1 の起動シーケンスを実行。
-2. `gh issue list --label human-decision` と `gh pr list` で残タスクの最新状態を確認 (本書 §4 は時点スナップショット)。
-3. 人間判断が下りた Issue があれば、その決定を PROJECT_STATE へ記録 (docs ブランチ, ADR-0008) してから実装レーンを起こす。
-4. 人間ゲートに当たったら停止し、該当 Issue に材料を添えてコメントする。
+## 5. 環境メモ
 
-## 6. 環境メモ
-
-- 実行: `uv run python -m karyu_tech_news <cmd>` または `uv run karyu <cmd>`
-- `.env` に必要なキー (名前のみ・値は管理外): `DISCORD_WEBHOOK_URL` / `MIMO_API_KEY` / `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY` / `RSSHUB_BASE_URL` + Sprint 3 の `YT_CLIENT_ID` / `YT_CLIENT_SECRET` / `YT_REFRESH_TOKEN` (取得手順は README「YouTube 配信セットアップ」)
-- RSSHub: `docker compose up -d rsshub` (healthcheck は T43 で curl 化済み)
-- 日次自動配信: T44 launchd (平日) が稼働中。YouTube publish 段は `PUBLISH_YOUTUBE=1` の明示 opt-in まで動かない (既定 off)
-- HAL 声リファレンスは Booth 購入の許諾済み音声で確定済み (`assets/` 配置、Irodori `voices.json` で `hal` voice に alias)
-- 外部 AI CLI: codex / agy / opencode / copilot / gh / grokbuild ほか稼働確認済み (RUNBOOK §3)。gemini CLI は認証失効中 ([#41](https://github.com/Gazelle221B/panda-tech-news/issues/41))
+- `.env` の主なキー (名前のみ): `DISCORD_WEBHOOK_URL` / `LINUX_LLM_BASE_URL` / `IRODORI_V5_BASE_URL` / `LINUX_ASR_BASE_URL` / `RSSHUB_BASE_URL` / `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN`。手動切替用のクラウドのキーも残っている。
+- 接続先のホスト名と IP は公開リポジトリに書かない。
+- Windows 機の日次ジョブは `PUBLISH_YOUTUBE=1` を設定している (`scripts/daily_pipeline_task.cmd`)。

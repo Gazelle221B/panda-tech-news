@@ -4,7 +4,7 @@
 > 目的: オーケストレーターが交代しても、この 1 冊を読めば「現在地の判定 → 次の一手の決定 → 適切な AI への委任 → 検証 → 記録」を**人間の逐次指示なしに**回せるようにする。
 > 位置づけ: [WORKFLOW.md](./WORKFLOW.md) が *組織契約* (誰が何の役割か) を定義するのに対し、本書は *操作手順* (どう自走するか) を定義する。両者は補完関係。
 > 不変条件 ([AGENTS.md](../AGENTS.md) §3「絶対 NG」) は本書より常に優先。本書と §3 が矛盾したら §3 に従う。
-> 最終見直し: 2026-06-29。agentic / multi-agent 研究反映の根拠は [agentic-workflow-research-2026.md](./agentic-workflow-research-2026.md)。
+> 最終見直し: 2026-12-21 (日次配信の実行場所と判定表を現状に合わせた)。agentic / multi-agent 研究反映の根拠は [agentic-workflow-research-2026.md](./agentic-workflow-research-2026.md)。
 
 ---
 
@@ -28,11 +28,11 @@ PROJECT_STATE.md の「現在のフェーズ」と git/PR 状態を突き合わ�
 |---|---|---|---|
 | 1 | `git status` が dirty | 作業途中で中断 | 未コミット変更の意図を PROJECT_STATE と照合 → §5 ゲート → commit (作業ブランチへ)。意図不明な変更は破棄せず人間判断待ちに記録 |
 | 2 | `uv run pytest` が赤 | 品質ゲート破れ | §5 を緑にするまで他作業を止める。原因が自分の変更でなければ `git log` で犯人を特定し PROJECT_STATE に記録 |
-| 3 | `PROJECT_STATE.md` が T36 code loop 完了・T32 人間試聴待ちを示す | Sprint 2 実装側は完了、聴感判断待ち | 新機能を発明しない。必要作業は (a) 証跡整理 (b) docs drift 修正 (c) 人間判断材料の更新に限定 |
-| 4 | `~/Library/LaunchAgents/com.karyu.daily-pipeline.plist` が存在 | 3日限定 launchd が残存している可能性 | `launchctl list | grep karyu` と plist を確認。残っていれば人間TODO履歴と照合し、不要なら撤去記録を PROJECT_STATE に残す |
-| 5 | 日次配信を継続する人間Goがある | 継続運用 | §4 の日次運用ループを実行し、TEST_LOG / PROJECT_STATE へ収集・台本・音声・Discord・音質ゲートの結果を記録 |
-| 6 | 日次配信継続Goが無い | 人間判断待ち | 恒久 launchd / `/schedule` クラウド実行 / 停止の判断材料だけ整備し、新しい定期実行は作らない |
-| 7 | T36 PR/ブランチが未PR・未merge | 実装完了後の公開待ち | fresh §5 ゲート → REVIEW/QA 証跡確認 → PR 作成。**merge はしない** (§6 人間ゲート) |
+| 3 | 平日 06:30 以降で、当日の `data/logs/daily_*.log` (Windows 機) が失敗で終わっている | 本番の配信失敗 | ログで失敗した段を特定し、原因を直す。Discord への手動再配信は二重投稿になり得るため、人間に確認してから行う |
+| 4 | Windows 機の `karyu-daily-pipeline` 以外に日次ジョブがある (Mac の launchd など) | 二重配信のおそれ | 本番は Windows 機のタスクスケジューラだけ。ほかは停止し、PROJECT_STATE に記録する |
+| 5 | Linux 機の `panda-tts` / `panda-asr` (systemd ユーザーサービス) か llama-swap が応答しない | 音声または台本が作れない | `systemctl --user status` とログを確認する。音声だけなら日次ジョブが v3 に切り替える。LLM が止まると配信されない (ADR-0009) |
+| 6 | `human-decision` ラベルの Issue に回答が付いた | 人間の判断が出た | 決定を PROJECT_STATE に記録 (docs ブランチ, ADR-0008) してから実装に入る |
+| 7 | 未マージの PR がある | レビュー・マージ待ち | 実装と別会社のモデルでレビューする。merge は §6 のとおり人間の承認か、オーナーの明示の指示がある場合だけ行い、その根拠を PR コメントに残す |
 | 8 | 上記いずれも非該当 | 平常運用 | ドキュメント drift 点検、依存・モデル・CLI仕様の再確認、既存DoDの維持 |
 
 > **原則**: 決定木が「人間ゲート」を指したら、追加作業を発明せず停止する。ゲートを迂回する作業 (例: 観察を待たず Sprint 2 コードを書く) は §6/§3.4 違反であり、プロダクトを*前進ではなく劣化*させる。
