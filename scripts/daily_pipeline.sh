@@ -86,7 +86,7 @@ esac
 # 本スクリプトは 7月から毎日 12:00/朝の実行のたびに孤児サーバを積み増していたと確定した
 # (Issue #98 の swap 枯渇の一因)。
 #
-# 対策は `scripts/shadow_v4_run.py::find_listening_pid`/`kill_pid` と同じ保守的方針:
+# 対策は保守的にする:
 # $PID (MSYS PID) を taskkill に渡さず、ポートの実 listener を netstat で Windows PID として
 # 特定し、一意に特定できた場合のみ taskkill する。特定できなければ WARNING で fail-open
 # (無関係なプロセスを誤って kill しない)。POSIX (mac) は exec 置換により `$!` が実サーバ
