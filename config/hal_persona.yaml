@@ -63,7 +63,7 @@ tts:
   # T66 ASR 曖昧域 LLM 判定 (Issue #76): 機械比較 (類似度/長さ比) だけでは検出できない
   # 数字誤読 (例: 「2027年」→「2017年」) を、曖昧域 (類似度 0.5〜0.85未満 / 長さ比異常)
   # のみ LLM に判定させる。T69 では editor=linux-qwen38、writer=linux-deepseek、
-  # asr_judge=linux-qwen4 とし、判定にはハルシネーション率が最も低いモデルを選ぶ。
+  # asr_judge=linux-qwen4 とし、判定にはハルシネーション率の低さを優先して選ぶ。
   # LLM 不通時や GPU が busy の場合は機械判定に戻す (fail-open)。
   asr_judge_profile: linux-qwen4
   # T67 (v4 移行トラック Phase 2-a, Issue #89): 空白除去後 min_sentence_chars 未満の文を

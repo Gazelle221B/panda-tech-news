@@ -4,7 +4,7 @@
 - ブランチ: `agent/T69-linux-local-llm-impl`
 - 実装: Codex (`gpt-6.3-astra`, `medium`) + オーケストレーター補完
 - レビュアー: Claude Opus 5.5 (`xhigh`) — 実装者とは別会社・独立セッション
-- 関連: [テストログ](../test-logs/2026-12-20-T69-linux-local-llm.md) / [ADR-0009](../adr/ADR-0009-linux-local-llm-single-model.md)
+- 関連: [テストログ](../test-logs/2026-12-20-T69-linux-local-llm.md) / [ADR-0009](../adr/ADR-0009-linux-local-llm-multi-model.md)
 
 ## R1 レビュー (`main...8f8565f`) — `CHANGES_REQUESTED`
 
@@ -42,3 +42,17 @@
   - **R2-L2** (応答ハング時の連続失敗打ち切り): 必要時に別 Issue で検討。
   - **R2-L3 / R2-L4** (既存 JSON 形状検証漏れ / 候補ゼロ時の再配信): T69 以前の既存挙動のためスコープ外。
   - `AGENTS.md` / `ORCHESTRATION_RUNBOOK.md` の記載更新: マージ後の docs PR で同期 (ADR-0008)。
+
+## R3 再レビュー (`main...35022bd`, 3 モデル分離後) — `PASS_WITH_NOTES`
+
+R1/R2 時点の単一モデル構成 (`linux-local`・ADR-0005 ステータス行変更・単一モデルスモーク) は 3 モデル分離 (`a6e110f` / `35022bd`) で置き換えられた (上記 R1/R2 節は当時の記録として保持)。
+
+- **CRITICAL / HIGH**: なし。コード修正不要。
+- **3 モデル整合性・旧参照・R2-L1・ADR-0005/0008/0009・秘匿・差分衛生**: 問題なし。
+- **R3 指摘への対応**:
+  - **L1 (レビュー記録のリンク切れ)**: 本ファイルの ADR-0009 リンクを `ADR-0009-linux-local-llm-multi-model.md` へ修正。
+  - **L2 (ASR Judge 4/4 の位置づけ)**: テストログにプロンプト例示との重複・未見ケースの継続確認注記を追記し、`config/hal_persona.yaml` の表現を ADR-0009 と同じ「低さを優先」へ緩和。
+  - **N1 (`from None` 検証の隙間)**: `tests/test_llm_client.py` の `InvalidURL` 2 ケースに `__suppress_context__ is True` 検証を追加。
+  - **N2 (モデル切替時間の表記ずれ)**: `ADR-0009` の「毎回約 50 秒」を実測に合わせた「約 30〜55 秒」へ統一。
+  - **M1 (writer が入力概要に未記載の企業名を補うリスク)**: 既存プロンプト由来だが writer モデルが変更されるため、PR #112 本文の既知リスクに明記し別チケットでのプロンプト制約追加を推奨。
+  - **L3 (HTTP エラー例外文への URL/ホスト名混入)**: 公開ファイルへの漏れはないが、ローカルログや再生成プロンプトからの露出を防ぐため、別チケットで例外クラス名+ステータスコードのみへ短縮することを推奨。

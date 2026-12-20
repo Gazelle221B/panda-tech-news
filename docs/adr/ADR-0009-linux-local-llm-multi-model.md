@@ -15,7 +15,7 @@ ADR-0005 の役割分離方針をローカルの llama-swap に適用する。va
 | writer | linux-deepseek | deepseek-v4.1-flash-abliterated | 日本語の台本生成とルビ注釈に適する |
 | asr_judge | linux-qwen4 | qwen4-35b-a3b-unbound | 期待文と ASR 書き起こしの比較ではハルシネーション率の低さを優先する |
 
-単一 GPU スロットでは、工程間のモデル切替に毎回約 50 秒かかる。単一モデルを常駐させる案は切替時間を省けるが、役割ごとの適性を優先し、各プロファイルの `timeout_seconds: 240` で VRAM の入れ替え時間を見込む。
+単一 GPU スロットでは、工程間のモデル切替に約 30〜55 秒かかる。単一モデルを常駐させる案は切替時間を省けるが、役割ごとの適性を優先し、各プロファイルの `timeout_seconds: 240` で VRAM の入れ替え時間を見込む。
 
 公開リポジトリに実ホスト名や IP を記録せず、接続先は環境変数 `LINUX_LLM_BASE_URL` (例 `http://<linux-host>:8080/v1`) で指定する。
 

@@ -91,6 +91,7 @@ $ git diff --check main...HEAD
   - `('実需を測る。', '実需を図る')` → `ok` (`0.59s`)
   - `('四半期決算。', '市販機決算')` → `ok` (`0.61s`)
   - `('半導体市況。', '半導体ガシモン')` → `mismatch` (`0.55s`)
+  - ※ 上記 4 組は `ASR_JUDGE_SYSTEM_PROMPT` 内の例示と重複する (また `四半期決算→市販機決算` は本番では機械判定側で処理される) ため、本スモークが確認したのは疎通・JSON 安定性・基本判定まで。未見の数字/金額/社名ケースは日次運用で継続確認する。
 - **End-to-End CLI `uv run karyu draft --db-path <tmp-db>` (`--post` なし, `qwen38` → `deepseek`)**:
   `cli_rc=0`、`elapsed=122.76s`
   `Draft #1 生成完了: 候補 3 → 採用 3 本 (生成方法: llm=3, dropped=0, editor JSON 安定: yes)`

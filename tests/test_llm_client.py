@@ -518,14 +518,23 @@ def test_gpu_check_allows_post(state: str, checks: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "url", ["http://host:notaport/v1", "http://[::1/v1", "http:///v1", "ftp://host/v1"]
+    ("url", "suppress_context"),
+    [
+        ("http://host:notaport/v1", True),
+        ("http://[::1/v1", True),
+        ("http:///v1", False),
+        ("ftp://host/v1", False),
+    ],
 )
-def test_invalid_override_is_redacted(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_invalid_override_is_redacted(
+    url: str, suppress_context: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("TEST_LLM_BASE_URL", url)
     with pytest.raises(LLMError, match="TEST_LLM_BASE_URL") as exc:
         resolve_base_url(_profile(base_url_env="TEST_LLM_BASE_URL"))
     assert url not in str(exc.value)
     assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__ is suppress_context
 
 
 def test_short_read_timeout_also_limits_connect() -> None:
