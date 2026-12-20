@@ -17,7 +17,7 @@ Sprint 1B Ticket T14。LLM を呼ぶ前にキーワード辞書と Tier ボー�
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -126,7 +126,7 @@ def _recently_aired_item_ids(
     """
     since = now - timedelta(days=lookback_days)
     if since.tzinfo is not None:
-        since = since.astimezone(timezone.utc).replace(tzinfo=None)
+        since = since.astimezone(UTC).replace(tzinfo=None)
     rows = session.execute(
         select(TopicCandidate.item_id)
         .join(EpisodeDraft, TopicCandidate.draft_id == EpisodeDraft.id)

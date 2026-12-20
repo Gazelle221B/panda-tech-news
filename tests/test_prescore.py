@@ -268,7 +268,7 @@ def test_extract_candidates_excludes_recently_aired_item(session: Session) -> No
     (codex terra レビュー blocking-1 ①, PR #96)."""
     _add_source(session, "src-a")
     _add_item(session, "src-a", "話題A")
-    item_id = session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id
+    item_id = int(session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id)
     # テンプレ放送だったネタでも selected=True であれば除外対象
     # (topic_candidates は method を持たない = Issue #95 の許容 trade-off)。
     _add_draft_with_topic_candidate(session, item_id, created_at=NOW - timedelta(days=1))
@@ -285,7 +285,7 @@ def test_extract_candidates_excludes_recently_aired_item(session: Session) -> No
 def test_extract_candidates_keeps_item_selected_outside_lookback(session: Session) -> None:
     _add_source(session, "src-a")
     _add_item(session, "src-a", "話題A")
-    item_id = session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id
+    item_id = int(session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id)
     _add_draft_with_topic_candidate(
         session,
         item_id,
@@ -303,7 +303,7 @@ def test_extract_candidates_excludes_at_exact_lookback_boundary(session: Session
     (codex terra レビュー blocking-1 ②, PR #96)."""
     _add_source(session, "src-a")
     _add_item(session, "src-a", "話題A")
-    item_id = session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id
+    item_id = int(session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id)
     _add_draft_with_topic_candidate(
         session,
         item_id,
@@ -318,7 +318,7 @@ def test_extract_candidates_excludes_at_exact_lookback_boundary(session: Session
 def test_extract_candidates_keeps_item_not_selected_in_past_draft(session: Session) -> None:
     _add_source(session, "src-a")
     _add_item(session, "src-a", "話題A")
-    item_id = session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id
+    item_id = int(session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id)
     _add_draft_with_topic_candidate(
         session, item_id, created_at=NOW - timedelta(days=1), selected=False
     )
@@ -334,7 +334,7 @@ def test_extract_candidates_item_selected_in_multiple_drafts(session: Session) -
     問題が起きないことを確認する (codex terra レビュー blocking-1 ③, PR #96)."""
     _add_source(session, "src-a")
     _add_item(session, "src-a", "話題A")
-    item_id = session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id
+    item_id = int(session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id)
     _add_draft_with_topic_candidate(session, item_id, created_at=NOW - timedelta(days=3))
     _add_draft_with_topic_candidate(session, item_id, created_at=NOW - timedelta(days=1))
 
@@ -348,7 +348,7 @@ def test_extract_candidates_logs_excluded_count(
 ) -> None:
     _add_source(session, "src-a")
     _add_item(session, "src-a", "話題A")
-    item_id = session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id
+    item_id = int(session.execute(select(Item).where(Item.title == "話題A")).scalar_one().id)
     _add_draft_with_topic_candidate(session, item_id, created_at=NOW - timedelta(days=1))
 
     with caplog.at_level("INFO", logger="karyu_tech_news.edit.prescore"):

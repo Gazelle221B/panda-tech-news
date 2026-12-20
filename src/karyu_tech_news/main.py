@@ -5,6 +5,7 @@ Sprint 1B コマンド: draft / evaluate (T21)。
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import sys
 from pathlib import Path
@@ -44,10 +45,8 @@ def _harden_stdio_encoding() -> None:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:
             continue
-        try:
+        with contextlib.suppress(ValueError, OSError):
             reconfigure(errors="backslashreplace")
-        except (ValueError, OSError):
-            pass
 
 
 _harden_stdio_encoding()
