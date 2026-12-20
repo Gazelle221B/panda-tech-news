@@ -571,3 +571,18 @@ def test_split_markdown_topics_all_empty_returns_empty_list() -> None:
     # 見出しも無く strip 後に何も残らない入力は空リスト (produce 側の 0 件ゲートに委ねる)。
     assert split_markdown_topics("") == []
     assert split_markdown_topics("# タイトルのみ\n生成日時: 2026-08-01\n") == []
+
+
+@pytest.mark.parametrize(
+    "word",
+    ["利用条件", "暗号資産", "役割分担", "双方向", "残高参照", "競争", "証拠", "机上検証", "泰山一号"],
+)
+def test_quoted_japanese_words_are_kept(word: str) -> None:
+    """日本語でも使う字を中国語原題の手がかりにしない (Issue #115)."""
+    text = f"「{word}」を確認しましょう。"
+    assert sanitize_chinese_title_quotes(text) == text
+
+
+@pytest.mark.parametrize("title", ["持续学习", "智能组织", "网易叭哥说", "玻璃翼计划", "竞争"])
+def test_quoted_chinese_titles_are_still_replaced(title: str) -> None:
+    assert title not in sanitize_chinese_title_quotes(f"「{title}」が話題です。")
