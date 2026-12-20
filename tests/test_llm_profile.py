@@ -187,13 +187,20 @@ def test_load_real_llm_profiles_yaml() -> None:
     """実 config/llm_profiles.yaml の確定構成を固定する結合テスト."""
     f = load_llm_profiles(DEFAULT_LLM_PROFILES_PATH)
     labels = [p.label for p in f.profiles]
-    assert labels == ["deepseek", "mimo", "openai-luna", "mimo-openrouter", "local-ollama"]
+    assert labels == ["deepseek", "mimo", "openai-luna", "mimo-openrouter", "local-ollama", "linux-local"]
     assert set(f.ab_test) == {"A", "B", "C"}
 
-    # T64 (Issue #70): A 案の editor を mimo → openai-luna へ切替 (OpenAI キャンペーン枠)
     roles = f.resolve_roles("A")
-    assert roles.editor.label == "openai-luna"
-    assert roles.writer.label == "deepseek"
+    assert roles.editor.label == "linux-local"
+    assert roles.writer.label == "linux-local"
+    local = roles.editor
+    assert local.api_key_env == ""
+    assert local.base_url == "http://localhost:8080/v1"
+    assert local.base_url_env == "LINUX_LLM_BASE_URL"
+    assert local.model == "deepseek-v4.1-flash-abliterated"
+    assert local.timeout_seconds == 240
+    assert local.check_llama_swap_busy is True
+    assert local.extra_body == {"reasoning_effort": "none"}
 
     # openai-luna は 2026-08-02 実機スモークの互換制約を反映 (max_completion_tokens 必須 / temperature 送信不可)
     luna = f.profile_by_label("openai-luna")
@@ -212,3 +219,22 @@ def test_load_real_llm_profiles_yaml() -> None:
     ollama = f.profile_by_label("local-ollama")
     assert ollama.provider is LLMProvider.OLLAMA
     assert ollama.api_key_env == ""
+
+
+def test_profile_connection_options() -> None:
+    default = LLMProfile.model_validate(_profile_dict())
+    assert default.base_url_env == ""
+    assert default.timeout_seconds is None
+    assert default.check_llama_swap_busy is False
+    custom = LLMProfile.model_validate(
+        _profile_dict(base_url_env="TEST_LLM_BASE_URL", timeout_seconds=1.5, check_llama_swap_busy=True)
+    )
+    assert custom.base_url_env == "TEST_LLM_BASE_URL"
+    assert custom.timeout_seconds == 1.5
+    assert custom.check_llama_swap_busy is True
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
+def test_profile_rejects_invalid_timeout(timeout: float) -> None:
+    with pytest.raises(ValidationError, match="timeout_seconds"):
+        LLMProfile.model_validate(_profile_dict(timeout_seconds=timeout))

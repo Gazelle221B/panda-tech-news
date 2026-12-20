@@ -61,9 +61,23 @@ profiles:
     temperature: 0.3
     notes: "Ollama 互換。reasoning_effort=none / think=false を強制 (design-inheritance §6)。"
 
+  # ---- Linux GPU 機ローカル LLM (llama-swap 経由, T69) ----
+  - label: linux-local
+    provider: openai_compatible
+    api_key_env: ""                 # ローカル llama-swap はキー不要
+    base_url: "http://localhost:8080/v1"  # 既定フォールバック。実接続先は .env の LINUX_LLM_BASE_URL で指定
+    base_url_env: LINUX_LLM_BASE_URL
+    model: "deepseek-v4.1-flash-abliterated"
+    max_tokens: 1800
+    temperature: 0.3
+    timeout_seconds: 240
+    check_llama_swap_busy: true
+    extra_body: { reasoning_effort: "none" }
+    notes: "Linux GPU 機 llama-swap の DeepSeek-V4.1-Flash-1214 (既定ローカルモデル)。editor/writer/asr_judge を同一モデルに揃えて VRAM モデル切替 (~50s) を回避。接続先は .env の LINUX_LLM_BASE_URL で管理し公開リポジトリへホスト名/IPを書かない。ComfyUI 生成ジョブ稼働中は GPU 競合を避けて fail-open。"
+
 # Sprint 1B の A/B/C 検証マッピング (ADR-0005)。確定後も切替機構は保持する。
 ab_test:
-  A: { editor: openai-luna, writer: deepseek }  # 2026-08-02 T64: mimo → openai-luna (キャンペーン枠, Issue #70)。mimo はフォールバックで残置
+  A: { editor: linux-local, writer: linux-local }  # 2026-12-20 T69: 外部 API (openai-luna/deepseek) → Linux 機ローカルモデルへ全面移行。既存 API プロファイルはフォールバックで残置
   B: { editor: mimo,     writer: mimo }
   C: { editor: deepseek, writer: mimo }
   # 評価軸: 採用率 / 修正回数 / 読み上げ自然さ / コスト / JSON安定性 / AI要約臭

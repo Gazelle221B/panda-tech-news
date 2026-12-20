@@ -14,6 +14,7 @@ from karyu_tech_news.llm.client import (
     LLMError,
     LLMResponse,
     resolve_api_key,
+    resolve_base_url,
 )
 from karyu_tech_news.llm.profile import LLMProfile
 
@@ -421,3 +422,95 @@ def test_chat_http_status_error_is_wrapped(monkeypatch: pytest.MonkeyPatch) -> N
 
     # HTTP エラーもリトライ対象 (一過性の 5xx/429 を想定)
     assert mock_post.call_count == MAX_RETRIES + 1
+
+
+def test_resolve_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    profile = _profile(base_url_env="TEST_LLM_BASE_URL")
+    monkeypatch.delenv("TEST_LLM_BASE_URL", raising=False)
+    assert resolve_base_url(profile) == profile.base_url
+    monkeypatch.setenv("TEST_LLM_BASE_URL", "   ")
+    assert resolve_base_url(profile) == profile.base_url
+    monkeypatch.setenv("TEST_LLM_BASE_URL", " https://example.org/v1/ ")
+    assert resolve_base_url(profile) == "https://example.org/v1"
+    assert resolve_base_url(_profile()) == profile.base_url
+    monkeypatch.setenv("TEST_LLM_BASE_URL", "file:///secret")
+    with pytest.raises(LLMError, match="TEST_LLM_BASE_URL") as exc:
+        resolve_base_url(profile)
+    assert "secret" not in str(exc.value)
+
+
+def test_local_request_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_LLM_BASE_URL", "http://localhost:8080/v1/")
+    profile = _profile(api_key_env="", base_url_env="TEST_LLM_BASE_URL", timeout_seconds=240)
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        post.return_value = _mock_resp(_chat_response_json())
+        LLMClient(profile).chat("s", "u")
+    get.assert_not_called()
+    post.assert_called_once()
+    assert post.call_args.args[0] == "http://localhost:8080/v1/chat/completions"
+    assert "Authorization" not in post.call_args.kwargs["headers"]
+    assert post.call_args.kwargs["timeout"] == 240
+
+
+@pytest.mark.parametrize("prefix", ["<think>x</think>", "<think>x</think>y</think>"])
+def test_strip_think_prefix(prefix: str) -> None:
+    with patch("httpx.post", return_value=_mock_resp(_chat_response_json(prefix + " answer "))):
+        assert LLMClient(_ollama_profile()).chat("s", "u").content == "answer"
+
+
+def test_think_only_does_not_use_reasoning() -> None:
+    data = _chat_response_json("<think>x</think>")
+    data["choices"][0]["message"]["reasoning_content"] = "hidden"
+    with patch("httpx.post", return_value=_mock_resp(data)), pytest.raises(LLMError, match="empty"):
+        LLMClient(_ollama_profile()).chat("s", "u")
+
+
+@pytest.mark.parametrize("queue", ["queue_running", "queue_pending"])
+def test_busy_gpu_skips_post(queue: str) -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            _mock_resp({queue: [["job"]]}),
+        ]
+        with pytest.raises(LLMError, match="GPU busy with 1"):
+            client.chat("s", "u")
+    post.assert_not_called()
+    assert [c.args[0] for c in get.call_args_list] == [
+        "https://api.example.com/running",
+        "https://api.example.com/comfyui/queue",
+    ]
+    assert all(c.kwargs["timeout"] == 5 for c in get.call_args_list)
+
+
+@pytest.mark.parametrize(
+    ("state", "checks"),
+    [
+        ("idle", 2),
+        ("loaded", 1),
+        ("other", 1),
+        ("connect_error", 1),
+        ("server_error", 1),
+        ("invalid_queue", 2),
+    ],
+)
+def test_gpu_check_allows_post(state: str, checks: int) -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    models = [{"model": "other" if state == "other" else "comfyui_auto"}]
+    if state == "loaded":
+        models.append({"model": client.profile.model})
+    running = _mock_resp({"running": models})
+    queue = _mock_resp({"queue_running": [], "queue_pending": []})
+    if state == "invalid_queue":
+        queue.json.side_effect = ValueError("invalid JSON")
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        if state == "connect_error":
+            get.side_effect = httpx.ConnectError("offline")
+        elif state == "server_error":
+            get.return_value = httpx.Response(500, request=httpx.Request("GET", "https://example.org"))
+        else:
+            get.side_effect = [running, queue]
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    assert get.call_count == checks
+    post.assert_called_once()

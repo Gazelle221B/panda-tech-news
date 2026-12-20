@@ -10,7 +10,9 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+import yaml
 
+from karyu_tech_news.config import PROJECT_ROOT
 from karyu_tech_news.llm.asr_judge import (
     ASR_JUDGE_SYSTEM_PROMPT,
     DEFAULT_ASR_JUDGE_PROFILE,
@@ -117,14 +119,23 @@ def test_build_llm_asr_judge_unknown_profile_fails_open_to_none(
     assert "does-not-exist-profile" in caplog.text
 
 
+def test_default_asr_judge_uses_local_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("OPENAI_API_KEY", "DEEPSEEK_API_KEY", "MIMO_API_KEY", "LINUX_LLM_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    persona = yaml.safe_load((PROJECT_ROOT / "config/hal_persona.yaml").read_text())
+    assert DEFAULT_ASR_JUDGE_PROFILE == "linux-local"
+    assert persona["tts"]["asr_judge_profile"] == DEFAULT_ASR_JUDGE_PROFILE
+    assert build_llm_asr_judge() is not None
+
+
 def test_build_llm_asr_judge_missing_api_key_fails_open_to_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # 既定プロファイル openai-luna は OPENAI_API_KEY を要求する。未設定なら
+    # openai-luna は OPENAI_API_KEY を要求する。未設定なら
     # LLMClient 構築が LLMError を送出するが、build_llm_asr_judge は fail-open で
     # None を返し、produce の ASR ゲート自体は止めない (Issue #76)。
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    judge = build_llm_asr_judge(DEFAULT_ASR_JUDGE_PROFILE)
+    judge = build_llm_asr_judge("openai-luna")
     assert judge is None
 
 
