@@ -28,8 +28,10 @@ pytestmark = pytest.mark.skipif(
 _ROOT = Path(__file__).resolve().parents[1]
 
 
-def _write_fake_uv(path: Path, *, produce_rc: int, publish_rc: int) -> None:
-    """collect/draft は常に成功、produce/publish は指定 rc で応答する uv スタブを書く.
+def _write_fake_uv(
+    path: Path, *, produce_rc: int, publish_rc: int, draft_rc: int = 0
+) -> None:
+    """collect は常に成功、draft/produce/publish は指定 rc で応答する uv スタブを書く.
 
     daily_pipeline.sh は各段を `>> "$LOG" 2>&1` でリダイレクトするため、stderr へ
     書いた `UV:$*` はそのままログファイルへ残る (呼び出しの有無をログ本文で検証できる)。
@@ -39,7 +41,7 @@ def _write_fake_uv(path: Path, *, produce_rc: int, publish_rc: int) -> None:
 echo "UV:$*" >&2
 case "$*" in
   *"karyu_tech_news collect --post"*) exit 0 ;;
-  *"karyu_tech_news draft --variant A --post"*) exit 0 ;;
+  *"karyu_tech_news draft --variant A --post"*) exit {draft_rc} ;;
   *"karyu_tech_news produce --engine irodori-tts-v3 --post"*) exit {produce_rc} ;;
   *"karyu_tech_news publish --post"*) exit {publish_rc} ;;
   run\\ python\\ -\\ *) cat >/dev/null; echo "Discord failure alert: sent"; exit 0 ;;
@@ -394,3 +396,15 @@ def test_produce_failure_notification_has_no_custom_message(tmp_path: Path) -> N
     assert label == "produce"
     assert rc == "5"
     assert custom_message == ""
+
+
+def test_produce_and_publish_skipped_when_draft_fails(tmp_path: Path) -> None:
+    fake_uv = tmp_path / "uv"
+    _write_fake_uv(fake_uv, draft_rc=1, produce_rc=0, publish_rc=0)
+    result = _run_daily_pipeline(tmp_path, fake_uv, publish_youtube="1", **_SAFE_RESOURCE_KWARGS)
+    assert result.returncode == 1
+    log = _log_text(tmp_path)
+    assert "karyu_tech_news produce" not in log
+    assert "karyu_tech_news publish" not in log
+    assert "UV:run python - draft 1 " in log
+    assert "日次パイプライン終了 (rc=1" in log

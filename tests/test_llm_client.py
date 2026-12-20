@@ -8,12 +8,14 @@ import httpx
 import pytest
 
 from karyu_tech_news.llm.client import (
+    CONNECT_TIMEOUT_SECONDS,
     MAX_RETRIES,
     TIMEOUT_SECONDS,
     LLMClient,
     LLMError,
     LLMResponse,
     resolve_api_key,
+    resolve_base_url,
 )
 from karyu_tech_news.llm.profile import LLMProfile
 
@@ -113,7 +115,7 @@ def test_chat_success(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_post.assert_called_once()
     args, kwargs = mock_post.call_args
     assert args[0] == "https://api.example.com/v1/chat/completions"
-    assert kwargs["timeout"] == TIMEOUT_SECONDS
+    assert kwargs["timeout"] == httpx.Timeout(TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
     body = kwargs["json"]
     assert body["model"] == "deepseek-chat"
     assert body["max_tokens"] == 1800
@@ -421,3 +423,197 @@ def test_chat_http_status_error_is_wrapped(monkeypatch: pytest.MonkeyPatch) -> N
 
     # HTTP エラーもリトライ対象 (一過性の 5xx/429 を想定)
     assert mock_post.call_count == MAX_RETRIES + 1
+
+
+def test_resolve_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    profile = _profile(base_url_env="TEST_LLM_BASE_URL")
+    monkeypatch.delenv("TEST_LLM_BASE_URL", raising=False)
+    assert resolve_base_url(profile) == profile.base_url
+    monkeypatch.setenv("TEST_LLM_BASE_URL", "   ")
+    assert resolve_base_url(profile) == profile.base_url
+    monkeypatch.setenv("TEST_LLM_BASE_URL", " https://example.org/v1/ ")
+    assert resolve_base_url(profile) == "https://example.org/v1"
+    assert resolve_base_url(_profile()) == profile.base_url
+    monkeypatch.setenv("TEST_LLM_BASE_URL", "file:///secret")
+    with pytest.raises(LLMError, match="TEST_LLM_BASE_URL") as exc:
+        resolve_base_url(profile)
+    assert "secret" not in str(exc.value)
+
+
+def test_local_request_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_LLM_BASE_URL", "http://localhost:8080/v1/")
+    profile = _profile(api_key_env="", base_url_env="TEST_LLM_BASE_URL", timeout_seconds=240)
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        post.return_value = _mock_resp(_chat_response_json())
+        LLMClient(profile).chat("s", "u")
+    get.assert_not_called()
+    post.assert_called_once()
+    assert post.call_args.args[0] == "http://localhost:8080/v1/chat/completions"
+    assert "Authorization" not in post.call_args.kwargs["headers"]
+    assert post.call_args.kwargs["timeout"] == httpx.Timeout(240, connect=CONNECT_TIMEOUT_SECONDS)
+
+
+@pytest.mark.parametrize("prefix", ["<think>x</think>", "<think>x</think>y</think>"])
+def test_strip_think_prefix(prefix: str) -> None:
+    with patch("httpx.post", return_value=_mock_resp(_chat_response_json(prefix + " answer "))):
+        assert LLMClient(_ollama_profile()).chat("s", "u").content == "answer"
+
+
+def test_think_only_does_not_use_reasoning() -> None:
+    data = _chat_response_json("<think>x</think>")
+    data["choices"][0]["message"]["reasoning_content"] = "hidden"
+    with patch("httpx.post", return_value=_mock_resp(data)), pytest.raises(LLMError, match="empty"):
+        LLMClient(_ollama_profile()).chat("s", "u")
+
+
+@pytest.mark.parametrize("queue", ["queue_running", "queue_pending"])
+def test_busy_gpu_skips_post(queue: str) -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            _mock_resp({queue: [["job"]]}),
+        ]
+        with pytest.raises(LLMError, match="GPU busy with 1"):
+            client.chat("s", "u")
+    post.assert_not_called()
+    assert [c.args[0] for c in get.call_args_list] == [
+        "https://api.example.com/running",
+        "https://api.example.com/comfyui/queue",
+    ]
+    assert all(c.kwargs["timeout"] == 5 for c in get.call_args_list)
+
+
+@pytest.mark.parametrize(
+    ("state", "checks"),
+    [
+        ("idle", 2),
+        ("loaded", 1),
+        ("other", 1),
+        ("connect_error", 1),
+        ("server_error", 1),
+        ("invalid_queue", 2),
+    ],
+)
+def test_gpu_check_allows_post(state: str, checks: int) -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    models = [{"model": "other" if state == "other" else "comfyui_auto"}]
+    if state == "loaded":
+        models.append({"model": client.profile.model})
+    running = _mock_resp({"running": models})
+    queue = _mock_resp({"queue_running": [], "queue_pending": []})
+    if state == "invalid_queue":
+        queue.json.side_effect = ValueError("invalid JSON")
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        if state == "connect_error":
+            get.side_effect = httpx.ConnectError("offline")
+        elif state == "server_error":
+            get.return_value = httpx.Response(500, request=httpx.Request("GET", "https://example.org"))
+        else:
+            get.side_effect = [running, queue]
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    assert get.call_count == checks
+    post.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("url", "suppress_context"),
+    [
+        ("http://host:notaport/v1", True),
+        ("http://[::1/v1", True),
+        ("http:///v1", False),
+        ("ftp://host/v1", False),
+    ],
+)
+def test_invalid_override_is_redacted(
+    url: str, suppress_context: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TEST_LLM_BASE_URL", url)
+    with pytest.raises(LLMError, match="TEST_LLM_BASE_URL") as exc:
+        resolve_base_url(_profile(base_url_env="TEST_LLM_BASE_URL"))
+    assert url not in str(exc.value)
+    assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__ is suppress_context
+
+
+def test_short_read_timeout_also_limits_connect() -> None:
+    client = LLMClient(_profile(api_key_env="", timeout_seconds=1.5))
+    with patch("httpx.post", return_value=_mock_resp(_chat_response_json())) as post:
+        client.chat("s", "u")
+    assert post.call_args.kwargs["timeout"] == httpx.Timeout(1.5, connect=1.5)
+
+
+def test_non_json_success_retried_and_wrapped() -> None:
+    resp = httpx.Response(200, text="not JSON", request=httpx.Request("POST", "https://example.org"))
+    with patch("httpx.post", return_value=resp) as post, pytest.raises(LLMError) as exc:
+        LLMClient(_ollama_profile()).chat("s", "u")
+    assert post.call_count == MAX_RETRIES + 1
+    assert isinstance(exc.value.__cause__, ValueError)
+
+
+def test_unclosed_think_is_empty() -> None:
+    resp = _mock_resp(_chat_response_json("  <think>thinking forever"))
+    with patch("httpx.post", return_value=resp), pytest.raises(LLMError, match="empty"):
+        LLMClient(_ollama_profile()).chat("s", "u")
+
+
+def test_running_non_object_without_v1_fails_open() -> None:
+    root = "http://localhost:8080"
+    client = LLMClient(_profile(api_key_env="", base_url=root, check_llama_swap_busy=True))
+    resp = httpx.Response(200, json=[], request=httpx.Request("GET", root + "/running"))
+    with patch("httpx.get", return_value=resp) as get, patch("httpx.post") as post:
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    get.assert_called_once_with(root + "/running", timeout=5)
+    post.assert_called_once()
+
+
+def test_queue_server_failure_warns_and_allows_post(caplog: pytest.LogCaptureFixture) -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            httpx.Response(500, request=httpx.Request("GET", "https://example.org/comfyui/queue")),
+        ]
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    post.assert_called_once()
+    assert any(
+        record.levelname == "WARNING"
+        and record.message
+        == "llama-swap busy check failed (fail-open, profile=deepseek): HTTPStatusError"
+        for record in caplog.records
+    )
+
+
+def test_retry_rechecks_busy_gpu_before_second_post() -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": client.profile.model}]}),
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            _mock_resp({"queue_running": [["job"]], "queue_pending": []}),
+        ]
+        post.side_effect = httpx.ConnectError("reset")
+        with pytest.raises(LLMError, match="GPU busy with 1"):
+            client.chat("s", "u")
+    assert post.call_count == 1
+    assert get.call_count == 3
+
+
+def test_queue_non_object_fails_open() -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            httpx.Response(
+                200,
+                json=[],
+                request=httpx.Request("GET", "https://api.example.com/comfyui/queue"),
+            ),
+        ]
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    assert get.call_count == 2
+    post.assert_called_once()

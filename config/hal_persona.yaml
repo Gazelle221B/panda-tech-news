@@ -62,11 +62,10 @@ tts:
   asr_gate: true
   # T66 ASR 曖昧域 LLM 判定 (Issue #76): 機械比較 (類似度/長さ比) だけでは検出できない
   # 数字誤読 (例: 「2027年」→「2017年」) を、曖昧域 (類似度 0.5〜0.85未満 / 長さ比異常)
-  # のみ LLM に判定させる。既定 openai-luna (T64 のデータ共有キャンペーン枠、
-  # config/llm_profiles.yaml 参照) — editor と同じ無料枠を流用する。呼び出し頻度は
-  # 1エピソードの曖昧域のみ (実測で数文/日) のため枠を圧迫しない想定。より高精度な
-  # 判定が必要になれば "deepseek" 等へ変更可 (LLM 不通時は機械判定へ fail-open)。
-  asr_judge_profile: openai-luna
+  # のみ LLM に判定させる。T69 では editor=linux-qwen38、writer=linux-deepseek、
+  # asr_judge=linux-qwen4 とし、判定にはハルシネーション率の低さを優先して選ぶ。
+  # LLM 不通時や GPU が busy の場合は機械判定に戻す (fail-open)。
+  asr_judge_profile: linux-qwen4
   # T67 (v4 移行トラック Phase 2-a, Issue #89): 空白除去後 min_sentence_chars 未満の文を
   # 隣接文へマージしてから合成する (duration predictor の短文過大予測が幻話の根本原因)。
   # 0 = 無効 (既定、v3 挙動を完全維持)。v4 移行時は 20 目安 (Issue #88)。

@@ -28,7 +28,7 @@ profiles:
     temperature: 0.2
     notes: "Token Plan サブスク前提。editor (スコアリング/編集判定) 候補。"
 
-  # ---- OpenAI GPT-5.6 Luna (編集判定の新第一候補: データ共有キャンペーン枠, T64/Issue #70) ----
+  # ---- OpenAI GPT-5.6 Luna (編集判定の旧第一候補、現在は手動切替用: データ共有キャンペーン枠, T64/Issue #70) ----
   - label: openai-luna
     provider: openai_compatible
     api_key_env: OPENAI_API_KEY
@@ -61,9 +61,48 @@ profiles:
     temperature: 0.3
     notes: "Ollama 互換。reasoning_effort=none / think=false を強制 (design-inheritance §6)。"
 
+  # ---- Linux GPU 機ローカル LLM (llama-swap 経由, T69) ----
+  - label: linux-qwen38
+    provider: openai_compatible
+    api_key_env: ""                 # ローカル llama-swap はキー不要
+    base_url: "http://localhost:8080/v1"  # 既定フォールバック。実接続先は .env の LINUX_LLM_BASE_URL で指定
+    base_url_env: LINUX_LLM_BASE_URL
+    model: "huihui-qwen38-flash-next"
+    max_tokens: 1800
+    temperature: 0.2
+    timeout_seconds: 240
+    check_llama_swap_busy: true
+    extra_body: { reasoning_effort: "none" }
+    notes: "Linux GPU 機 llama-swap の Qwen3.8 Flash-Next (Strata, 196k ctx, 既定 editor)。中国語テック文脈・JSON 出力安定性・DeepSeek writer との系統分離を重視。接続先は .env の LINUX_LLM_BASE_URL、ComfyUI 生成ジョブ稼働中は busy ガードで抑止。"
+
+  - label: linux-deepseek
+    provider: openai_compatible
+    api_key_env: ""                 # ローカル llama-swap はキー不要
+    base_url: "http://localhost:8080/v1"  # 既定フォールバック。実接続先は .env の LINUX_LLM_BASE_URL で指定
+    base_url_env: LINUX_LLM_BASE_URL
+    model: "deepseek-v4.1-flash-abliterated"
+    max_tokens: 1800
+    temperature: 0.3
+    timeout_seconds: 240
+    check_llama_swap_busy: true
+    extra_body: { reasoning_effort: "none" }
+    notes: "Linux GPU 機 llama-swap の DeepSeek-V4.1-Flash-1214 (Maya, 262k ctx, 既定 writer)。日本語台本生成・ルビ注釈向け。接続先は .env の LINUX_LLM_BASE_URL、ComfyUI 生成ジョブ稼働中は busy ガードで抑止。"
+
+  - label: linux-qwen4
+    provider: openai_compatible
+    api_key_env: ""                 # ローカル llama-swap はキー不要
+    base_url: "http://localhost:8080/v1"  # 既定フォールバック。実接続先は .env の LINUX_LLM_BASE_URL で指定
+    base_url_env: LINUX_LLM_BASE_URL
+    model: "qwen4-35b-a3b-unbound"
+    max_tokens: 1800
+    temperature: 0.0
+    timeout_seconds: 240
+    check_llama_swap_busy: true
+    notes: "Linux GPU 機 llama-swap の Qwen4-35B-A3B (llama-server Q6_K, 65k ctx, 思考オフ起動, 既定 asr_judge)。ハルシネーション率の低さを重視し、期待文と ASR 書き起こしの比較判定に利用。接続先は .env の LINUX_LLM_BASE_URL、ComfyUI 生成ジョブ稼働中は busy ガードで抑止。"
+
 # Sprint 1B の A/B/C 検証マッピング (ADR-0005)。確定後も切替機構は保持する。
 ab_test:
-  A: { editor: openai-luna, writer: deepseek }  # 2026-08-02 T64: mimo → openai-luna (キャンペーン枠, Issue #70)。mimo はフォールバックで残置
+  A: { editor: linux-qwen38, writer: linux-deepseek }  # 2026-12-20 T69: 役割ごとに Linux 機ローカルの別モデルを使用。既存 API プロファイルはフォールバックで残置
   B: { editor: mimo,     writer: mimo }
   C: { editor: deepseek, writer: mimo }
   # 評価軸: 採用率 / 修正回数 / 読み上げ自然さ / コスト / JSON安定性 / AI要約臭

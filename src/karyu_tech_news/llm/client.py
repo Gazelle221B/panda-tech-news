@@ -21,6 +21,8 @@ from karyu_tech_news.llm.profile import LLMProfile, LLMProvider
 logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = 60
+CONNECT_TIMEOUT_SECONDS = 10.0
+LLAMA_SWAP_CHECK_TIMEOUT_SECONDS = 5.0
 MAX_RETRIES = 2
 
 
@@ -53,12 +55,79 @@ def resolve_api_key(profile: LLMProfile) -> str:
     return key
 
 
+def resolve_base_url(profile: LLMProfile) -> str:
+    if profile.base_url_env:
+        override = os.getenv(profile.base_url_env, "").strip().rstrip("/")
+        if override:
+            try:
+                parsed = httpx.URL(override)
+            except httpx.InvalidURL:
+                raise LLMError(
+                    f"Invalid base URL in env var {profile.base_url_env} (profile={profile.label})"
+                ) from None
+            if parsed.scheme not in ("http", "https") or not parsed.host:
+                raise LLMError(
+                    f"Invalid base URL in env var {profile.base_url_env} "
+                    f"(must be http:// or https:// with host, profile={profile.label})"
+                )
+            return override
+    return profile.base_url
+
+
+def _strip_think_tags(text: str) -> str:
+    if "</think>" in text:
+        return text.rsplit("</think>", 1)[-1].strip()
+    if text.lstrip().startswith("<think>"):
+        return ""
+    return text
+
+
 class LLMClient:
     """OpenAI 互換 chat completions クライアント (非ストリーミング)."""
 
     def __init__(self, profile: LLMProfile) -> None:
         self.profile = profile
         self._api_key = resolve_api_key(profile)
+        self._base_url = resolve_base_url(profile)
+
+    def _check_llama_swap_not_busy(self) -> None:
+        """モデル切替で ComfyUI のジョブを中断する場合のみ送信を止める。"""
+        root = self._base_url[:-3] if self._base_url.endswith("/v1") else self._base_url
+        try:
+            resp = httpx.get(f"{root}/running", timeout=LLAMA_SWAP_CHECK_TIMEOUT_SECONDS)
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, dict):
+                return
+            running = data.get("running")
+            if not isinstance(running, list):
+                return
+            running_models = {
+                m["model"] for m in running
+                if isinstance(m, dict) and isinstance(m.get("model"), str)
+            }
+            if self.profile.model in running_models or "comfyui_auto" not in running_models:
+                return
+
+            q_resp = httpx.get(f"{root}/comfyui/queue", timeout=LLAMA_SWAP_CHECK_TIMEOUT_SECONDS)
+            q_resp.raise_for_status()
+            q_data = q_resp.json()
+            if not isinstance(q_data, dict):
+                return
+            q_running = q_data.get("queue_running")
+            q_pending = q_data.get("queue_pending")
+            busy = sum(len(q) for q in (q_running, q_pending) if isinstance(q, list))
+            if busy:
+                raise LLMError(
+                    f"llama-swap GPU busy with {busy} ComfyUI job(s); "
+                    f"skipping request (profile={self.profile.label})"
+                )
+        except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
+            logger.warning(
+                "llama-swap busy check failed (fail-open, profile=%s): %s",
+                self.profile.label,
+                type(exc).__name__,
+            )
 
     def chat(
         self,
@@ -109,7 +178,7 @@ class LLMClient:
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
 
-        url = f"{self.profile.base_url}/chat/completions"
+        url = f"{self._base_url}/chat/completions"
         data = self._post_with_retry(url, body, headers)
         return self._parse_response(data)
 
@@ -117,13 +186,21 @@ class LLMClient:
         self, url: str, body: dict[str, Any], headers: dict[str, str]
     ) -> Any:
         """一過性の失敗 (接続断・5xx/429) を想定し最大 MAX_RETRIES 回リトライ (要件 §9.3)."""
+        read_timeout = (
+            self.profile.timeout_seconds
+            if self.profile.timeout_seconds is not None
+            else TIMEOUT_SECONDS
+        )
+        timeout = httpx.Timeout(read_timeout, connect=min(CONNECT_TIMEOUT_SECONDS, read_timeout))
         last_exc: Exception | None = None
         for attempt in range(MAX_RETRIES + 1):
+            if self.profile.check_llama_swap_busy:
+                self._check_llama_swap_not_busy()
             try:
-                resp = httpx.post(url, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
+                resp = httpx.post(url, json=body, headers=headers, timeout=timeout)
                 resp.raise_for_status()
                 return resp.json()
-            except (httpx.HTTPError, httpx.TimeoutException) as exc:
+            except (httpx.HTTPError, httpx.TimeoutException, ValueError) as exc:
                 last_exc = exc
                 if attempt < MAX_RETRIES:
                     logger.info(
@@ -149,11 +226,15 @@ class LLMClient:
         message = choices[0].get("message") or {}
         # reasoning モデルは content 空で reasoning_content / reasoning に本文を吐くことがある
         # (多数フィールドを順に試す頑健設計, design-inheritance §9。reasoning は Ollama 実測)
-        content = ""
-        for field in ("content", "reasoning_content", "reasoning"):
-            content = str(message.get(field) or "")
-            if content:
-                break
+        raw_content = message.get("content")
+        if raw_content:
+            content = _strip_think_tags(str(raw_content))
+        else:
+            content = ""
+            for field in ("reasoning_content", "reasoning"):
+                content = str(message.get(field) or "")
+                if content:
+                    break
         if not content:
             raise LLMError(f"LLM response has empty content (profile={self.profile.label})")
         usage = data.get("usage") or {}

@@ -187,13 +187,39 @@ def test_load_real_llm_profiles_yaml() -> None:
     """実 config/llm_profiles.yaml の確定構成を固定する結合テスト."""
     f = load_llm_profiles(DEFAULT_LLM_PROFILES_PATH)
     labels = [p.label for p in f.profiles]
-    assert labels == ["deepseek", "mimo", "openai-luna", "mimo-openrouter", "local-ollama"]
+    assert labels == [
+        "deepseek",
+        "mimo",
+        "openai-luna",
+        "mimo-openrouter",
+        "local-ollama",
+        "linux-qwen38",
+        "linux-deepseek",
+        "linux-qwen4",
+    ]
     assert set(f.ab_test) == {"A", "B", "C"}
 
-    # T64 (Issue #70): A 案の editor を mimo → openai-luna へ切替 (OpenAI キャンペーン枠)
     roles = f.resolve_roles("A")
-    assert roles.editor.label == "openai-luna"
-    assert roles.writer.label == "deepseek"
+    assert roles.editor.label == "linux-qwen38"
+    assert roles.writer.label == "linux-deepseek"
+    judge = f.profile_by_label("linux-qwen4")
+    assert len({roles.editor.model, roles.writer.model, judge.model}) == 3
+    no_reasoning = {"reasoning_effort": "none"}
+    for local, model, temperature, extra_body in (
+        (roles.editor, "huihui-qwen38-flash-next", 0.2, no_reasoning),
+        (roles.writer, "deepseek-v4.1-flash-abliterated", 0.3, no_reasoning),
+        (judge, "qwen4-35b-a3b-unbound", 0.0, None),
+    ):
+        assert local.provider is LLMProvider.OPENAI_COMPATIBLE
+        assert local.api_key_env == ""
+        assert local.base_url == "http://localhost:8080/v1"
+        assert local.base_url_env == "LINUX_LLM_BASE_URL"
+        assert local.model == model
+        assert local.max_tokens == 1800
+        assert local.temperature == temperature
+        assert local.timeout_seconds == 240
+        assert local.check_llama_swap_busy is True
+        assert local.extra_body == extra_body
 
     # openai-luna は 2026-08-02 実機スモークの互換制約を反映 (max_completion_tokens 必須 / temperature 送信不可)
     luna = f.profile_by_label("openai-luna")
@@ -212,3 +238,22 @@ def test_load_real_llm_profiles_yaml() -> None:
     ollama = f.profile_by_label("local-ollama")
     assert ollama.provider is LLMProvider.OLLAMA
     assert ollama.api_key_env == ""
+
+
+def test_profile_connection_options() -> None:
+    default = LLMProfile.model_validate(_profile_dict())
+    assert default.base_url_env == ""
+    assert default.timeout_seconds is None
+    assert default.check_llama_swap_busy is False
+    custom = LLMProfile.model_validate(
+        _profile_dict(base_url_env="TEST_LLM_BASE_URL", timeout_seconds=1.5, check_llama_swap_busy=True)
+    )
+    assert custom.base_url_env == "TEST_LLM_BASE_URL"
+    assert custom.timeout_seconds == 1.5
+    assert custom.check_llama_swap_busy is True
+
+
+@pytest.mark.parametrize("timeout", [True, False, 0, -1, float("inf"), float("nan")])
+def test_profile_rejects_invalid_timeout(timeout: float) -> None:
+    with pytest.raises(ValidationError, match="timeout_seconds"):
+        LLMProfile.model_validate(_profile_dict(timeout_seconds=timeout))

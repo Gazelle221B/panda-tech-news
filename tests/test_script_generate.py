@@ -98,6 +98,14 @@ def test_writer_prompts_enforce_contract() -> None:
     assert "tone=neutral" in user
 
 
+def test_writer_prompts_forbid_names_absent_from_input() -> None:
+    """入力にない企業名などを補わせない (T69 R3-M1)."""
+    system, _ = build_writer_prompts(_topic())
+    assert "タイトルと概要に書かれたものだけ" in system
+    assert "入力にない企業名" in system
+    assert "推測で具体名を挙げず" in system
+
+
 def test_writer_prompts_rumor_instruction_for_tier4() -> None:
     _, user = build_writer_prompts(_topic(tier=4))
     assert "噂" in user

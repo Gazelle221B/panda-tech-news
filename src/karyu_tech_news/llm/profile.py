@@ -35,6 +35,9 @@ class LLMProfile(BaseModel):
     provider: LLMProvider
     api_key_env: str = ""
     base_url: Annotated[str, Field(min_length=1)]
+    base_url_env: str = ""
+    timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    check_llama_swap_busy: bool = False
     model: Annotated[str, Field(min_length=1)]
     max_tokens: Annotated[int, Field(gt=0)]
     temperature: Annotated[float, Field(ge=0.0, le=2.0)]
@@ -43,6 +46,13 @@ class LLMProfile(BaseModel):
     seed: int | None = None
     extra_body: dict[str, Any] | None = None
     notes: str = ""
+
+    @field_validator("timeout_seconds", mode="before")
+    @classmethod
+    def reject_bool_timeout(cls, v: object) -> object:
+        if isinstance(v, bool):
+            raise ValueError("timeout_seconds must be a number, not bool")
+        return v
 
     @field_validator("base_url")
     @classmethod

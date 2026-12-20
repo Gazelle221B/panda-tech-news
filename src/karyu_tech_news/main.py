@@ -446,7 +446,8 @@ def draft(
         except LLMError as exc:
             typer.secho(f"ERROR: {exc}", fg=typer.colors.RED, err=True)
             typer.secho(
-                "API キーを .env に設定するか、--dry-run で候補のみ確認してください",
+                ".env の LLM 設定 (LINUX_LLM_BASE_URL / API キー) を確認するか、"
+                "--dry-run で候補のみ確認してください",
                 fg=typer.colors.YELLOW,
                 err=True,
             )
@@ -470,16 +471,20 @@ def draft(
                     err=True,
                 )
 
-        result = run_draft(
-            session,
-            editor=editor,
-            writer=writer,
-            roles=roles,
-            variant=variant,
-            now=now,
-            lookback_hours=lookback_hours,
-            auto_reading_dict_path=auto_reading_dict_path,
-        )
+        try:
+            result = run_draft(
+                session,
+                editor=editor,
+                writer=writer,
+                roles=roles,
+                variant=variant,
+                now=now,
+                lookback_hours=lookback_hours,
+                auto_reading_dict_path=auto_reading_dict_path,
+            )
+        except LLMError as exc:
+            typer.secho(f"ERROR: {exc}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=1) from exc
         if result is None:
             typer.secho(
                 "draft を生成できません: 候補がないか、全候補が編集ゲートで不採用 "
@@ -584,7 +589,7 @@ def produce(
     from sqlalchemy.orm import Session
 
     from karyu_tech_news.deliver.discord import post_audio
-    from karyu_tech_news.llm.asr_judge import build_llm_asr_judge
+    from karyu_tech_news.llm.asr_judge import DEFAULT_ASR_JUDGE_PROFILE, build_llm_asr_judge
     from karyu_tech_news.mix.master import MasteringError, master_to_mp3
     from karyu_tech_news.mix.mixer import find_bgm, mix_bgm
     from karyu_tech_news.mix.transitions import concat_with_transitions
@@ -614,7 +619,7 @@ def produce(
     auto_reading_path = Path("data/reading_dict.auto.yaml")  # T56, Issue #52
     caption: str | None = None  # VoiceDesign 話法キャプション (T34, 対応エンジンのみ使用)
     asr_gate_enabled = False  # ASR 品質ゲート (T58, Issue #54)。既定 false
-    asr_judge_profile_label = "openai-luna"  # 曖昧域 LLM 判定のプロファイル既定 (T66, Issue #76)
+    asr_judge_profile_label = DEFAULT_ASR_JUDGE_PROFILE  # 曖昧域 LLM 判定のプロファイル既定 (T66, Issue #76)
     min_sentence_chars = 0  # 短文マージ (T67, Issue #89)。既定 0 = 無効 (v3 挙動を完全維持)
     if persona_file.exists():
         try:
@@ -627,7 +632,9 @@ def produce(
                 auto_reading_path = Path(tts_cfg["auto_reading_dict"])
             caption = tts_cfg.get("caption") or None
             asr_gate_enabled = bool(tts_cfg.get("asr_gate", False))
-            asr_judge_profile_label = str(tts_cfg.get("asr_judge_profile") or "openai-luna")
+            asr_judge_profile_label = str(
+                tts_cfg.get("asr_judge_profile") or asr_judge_profile_label
+            )
             min_sentence_chars = int(tts_cfg.get("min_sentence_chars") or 0)
         except Exception as exc:  # noqa: BLE001
             typer.secho(

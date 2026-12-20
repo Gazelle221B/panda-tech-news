@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
+from karyu_tech_news.llm.client import LLMError
 from karyu_tech_news.main import app
 
 runner = CliRunner()
@@ -23,22 +25,22 @@ def test_draft_dry_run_lists_candidates_without_llm(tmp_path: Path) -> None:
     result = runner.invoke(app, ["draft", "--dry-run", "--db-path", str(db)])
     assert result.exit_code == 0
     assert "DRY RUN" in result.output
-    assert "editor=openai-luna" in result.output  # variant A の既定 (T64: Issue #70 でキャンペーン枠へ切替)
+    assert "editor=linux-qwen38" in result.output
+    assert "writer=linux-deepseek" in result.output
 
 
 def test_draft_without_api_key_exits_1(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # styleguide §9: 未設定は setenv("") で固定 (.env 再投入を防ぐ)
-    # T64 (Issue #70): variant A の editor は mimo → openai-luna へ変更済み
-    monkeypatch.setenv("OPENAI_API_KEY", "")
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "")
+    monkeypatch.setenv("MIMO_API_KEY", "")
     db = tmp_path / "state.db"
 
-    result = runner.invoke(app, ["draft", "--db-path", str(db)])
+    result = runner.invoke(app, ["draft", "--variant", "B", "--db-path", str(db)])
 
     assert result.exit_code == 1
     assert "API key env var not set" in result.output
+    assert "LINUX_LLM_BASE_URL / API キー" in result.output
 
 
 def test_draft_unknown_variant_exits_1(tmp_path: Path) -> None:
@@ -63,3 +65,11 @@ def test_setup_logging_suppresses_httpx_url_logs() -> None:
 
     setup_logging("INFO")
     assert logging.getLogger("httpx").level == logging.WARNING
+
+
+def test_draft_exits_1_when_all_writer_calls_fail(tmp_path: Path) -> None:
+    error = LLMError("all writer LLM calls failed")
+    with patch("karyu_tech_news.script.runner.run_draft", side_effect=error):
+        result = runner.invoke(app, ["draft", "--db-path", str(tmp_path / "state.db")])
+    assert result.exit_code == 1
+    assert f"ERROR: {error}" in result.stderr
