@@ -22,6 +22,7 @@ from karyu_tech_news.script.generate import (
     format_broadcast_date,
     generate_topic_script,
     load_show_phrases,
+    residual_chinese_words,
     script_char_count,
     validate_topic_script,
 )
@@ -475,3 +476,11 @@ def test_assemble_episode_date_tracks_generated_at_not_hardcoded() -> None:
     episode = assemble_episode(topics, variant="A", generated_at=other_now)
     assert "12月25日、金曜日" in episode.markdown
     assert "6月10日、水曜日" not in episode.markdown
+
+
+def test_residual_chinese_words_ignores_contracted_originals() -> None:
+    """読み付けと原語併記は契約どおり、日本語の漢字語は対象外 (T70)."""
+    text = "[[零一万物|リンイーワンウー]]とファーウェイ (华为) が生産拡大を発表。"
+    assert residual_chinese_words(text) == []
+    assert residual_chinese_words("暗号資産の利用条件と役割分担、双腕の残職") == []
+    assert residual_chinese_words("谷歌や亚马逊の硬件。谷歌も参加。") == ["谷歌", "亚马逊", "硬件"]

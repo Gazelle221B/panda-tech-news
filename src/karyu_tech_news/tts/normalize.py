@@ -57,7 +57,7 @@ _REPLACEMENT_CHAR_REPAIRS = {
     "返り�き": "返り咲き",  # 2026-06-25 実 draft #10 で観測。記号読みを避け意味も補修。
 }
 _DUPLICATE_PAREN_RE = re.compile(
-    r"(?P<term>[A-Za-z0-9._+/\-぀-ヿ㐀-鿿]{1,40})[（(](?P=term)[）)]"
+    r"(?P<term>[A-Za-z0-9._+/\-぀-ヿ㐀-鿿]{1,40})[ \u3000]?[（(](?P=term)[）)]"
 )
 
 
@@ -329,6 +329,20 @@ def spell_out_residual_ascii_tokens(text: str) -> str:
     return _ASCII_ABBREVIATION_RE.sub(_repl, text)
 
 
+# 「2800超」は「2800兆」と同音 (ちょう) で、聞き手にも ASR にも桁違いの数に聞こえる (T70)。
+_NUMBER_OVER_RE = re.compile(
+    r"(?P<num>\d[\d.,]*[万億兆]*(?:[%％]|[件社台人個点年倍元円種本回枚]|か国|カ国|ドル|トークン)?)"
+    r"超(?P<tail>の|(?=[、。にをでがへもと\s]|$))"
+)
+
+
+def rephrase_number_over(text: str) -> str:
+    """「2800超の」→「2800を超える」、「800%超。」→「800%超え。」と言い換える."""
+    return _NUMBER_OVER_RE.sub(
+        lambda m: m.group("num") + ("を超える" if m.group("tail") == "の" else "超え"), text
+    )
+
+
 def prepare_tts_text(text: str, reading_dict: dict[str, str]) -> str:
     """TTS 入力用に台本文字列を正規化する.
 
@@ -344,7 +358,7 @@ def prepare_tts_text(text: str, reading_dict: dict[str, str]) -> str:
     cleaned = strip_ascii_gloss(cleaned)
     cleaned = strip_pronunciation_parentheticals(cleaned, set(reading_dict))
     translated_first = sanitize_chinese_title_quotes(cleaned, reading_dict)
-    normalized = normalize_text(translated_first, reading_dict)
+    normalized = normalize_text(rephrase_number_over(translated_first), reading_dict)
     normalized = strip_duplicate_parentheticals(normalized)
     # 読み辞書に載っていない簡体字 title がまだ残る場合の保険。通常は no-op。
     normalized = sanitize_chinese_title_quotes(normalized, reading_dict)

@@ -23,6 +23,7 @@
 | [0007](./ADR-0007-youtube-httpx-cli-approval.md) | YouTube 配信は httpx 直叩き + CLI 承認フロー | Accepted (実装は 3) | 3 | SDK・Discord Bot 不採用。OAuth refresh token + resumable upload を httpx で直接実装、公開は `karyu approve` |
 | [0008](./ADR-0008-append-log-sharding.md) | 追記型共有ログを1チケット1ファイルへシャーディング | Accepted (発効: PR #33 人間マージ時点) | 全体 (運用) | TEST_LOG/REVIEW_REPORT/QA_REPORT への並行追記が並行PRを必然的にコンフリクトさせる問題を解消。`docs/test-logs/` 等へ移行 |
 | [0009](./ADR-0009-linux-local-llm-multi-model.md) | Linux 機でのロール別モデル選択 | Accepted | 運用 | ADR-0005 の役割分離方針をローカル llama-swap 複数モデルへ適用 |
+| [0010](./ADR-0010-linux-cpu-tts-asr.md) | 音声合成と文字起こしを Linux 機の CPU で動かす | Accepted | 運用 | Irodori v5 と Cohere Transcribe 2.0 を採用し、停止時は Windows 機の v3 / Whisper に切り替える |
 
 ## スプリント別の効き方
 
@@ -43,4 +44,5 @@ ADR-0005 (LLM役割) ────┼─ edit/script の抽象化 (1B)
 ADR-0006 (TTS) ────────┘─ tts の抽象化 (2)
 ADR-0008 (ログシャーディング) ─ 全スプリント共通の証跡運用
 ADR-0009 (Linux 機の llama-swap) ─ ADR-0005 の役割分離方針をローカル llama-swap 複数モデルへ適用
+ADR-0010 (Linux 機の TTS/ASR) ─ ADR-0006 の抽象化を使い、主軸を Irodori v5 (CPU) へ更新
 ```

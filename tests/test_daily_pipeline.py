@@ -29,7 +29,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 
 def _write_fake_uv(
-    path: Path, *, produce_rc: int, publish_rc: int, draft_rc: int = 0
+    path: Path, *, produce_rc: int, publish_rc: int, draft_rc: int = 0, v5_rc: int = 1
 ) -> None:
     """collect は常に成功、draft/produce/publish は指定 rc で応答する uv スタブを書く.
 
@@ -40,9 +40,10 @@ def _write_fake_uv(
         f"""#!/usr/bin/env bash
 echo "UV:$*" >&2
 case "$*" in
+  *"karyu_tech_news.tts.irodori_v5"*) exit {v5_rc} ;;
   *"karyu_tech_news collect --post"*) exit 0 ;;
   *"karyu_tech_news draft --variant A --post"*) exit {draft_rc} ;;
-  *"karyu_tech_news produce --engine irodori-tts-v3 --post"*) exit {produce_rc} ;;
+  *"karyu_tech_news produce --engine irodori-tts-v"*" --post"*) exit {produce_rc} ;;
   *"karyu_tech_news publish --post"*) exit {publish_rc} ;;
   run\\ python\\ -\\ *) cat >/dev/null; echo "Discord failure alert: sent"; exit 0 ;;
   *) exit 0 ;;
@@ -119,6 +120,7 @@ def _write_fake_uv_capturing_notify_args(path: Path, *, args_out: Path) -> None:
         f"""#!/usr/bin/env bash
 echo "UV:$*" >&2
 case "$*" in
+  *"karyu_tech_news.tts.irodori_v5"*) exit 1 ;;
   *"karyu_tech_news collect --post"*) exit 0 ;;
   *"karyu_tech_news draft --variant A --post"*) exit 0 ;;
   *"karyu_tech_news produce --engine irodori-tts-v3 --post"*) exit 0 ;;
@@ -408,3 +410,15 @@ def test_produce_and_publish_skipped_when_draft_fails(tmp_path: Path) -> None:
     assert "karyu_tech_news publish" not in log
     assert "UV:run python - draft 1 " in log
     assert "日次パイプライン終了 (rc=1" in log
+
+
+@pytest.mark.parametrize(("v5_rc", "engine"), [(0, "irodori-tts-v5"), (1, "irodori-tts-v3")])
+def test_tts_engine_follows_v5_availability(tmp_path: Path, v5_rc: int, engine: str) -> None:
+    """v5 が使えれば v5 (ローカルサーバに触れない)、使えなければ v3 で配信を続ける (T70)."""
+    fake_uv = tmp_path / "uv"
+    _write_fake_uv(fake_uv, produce_rc=0, publish_rc=0, v5_rc=v5_rc)
+    result = _run_daily_pipeline(tmp_path, fake_uv, publish_youtube=None)
+    log_text = _log_text(tmp_path)
+    assert result.returncode == 0
+    assert f"karyu_tech_news produce --engine {engine} --post" in log_text
+    assert ("Irodori サーバ:" in log_text) is (engine == "irodori-tts-v3")

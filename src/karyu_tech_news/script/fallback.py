@@ -6,6 +6,9 @@ LLM 出力が契約違反 (validate_topic_script) のとき:
 1. 違反フィードバックを添えて 1 回だけ再生成
 2. それも違反ならテンプレートで生成 (LLM 不使用・常に契約適合)
 
+中国語の単語が残っただけの台本は 1 回書き直させるが、直らなくてもテンプレートには
+落とさない (T70)。読み辞書と ASR ゲートが後段にあり、内容のある台本を優先する。
+
 テンプレートは複数パターンを乱択し、毎日同じ枕詞になるのを避ける
 (meeting 改善提案)。fallback が無いと LLM が出力を崩した日に番組が
 出ない — 「番組を出すこと」を最優先する最後の砦。
@@ -22,6 +25,7 @@ from karyu_tech_news.llm.client import LLMError
 from karyu_tech_news.script.generate import (
     WRITER_CHAR_BUDGET,
     build_writer_prompts,
+    residual_chinese_words,
     validate_topic_script,
 )
 
@@ -94,6 +98,7 @@ def generate_with_fallback(client: ChatClient, topic: JudgedTopic) -> TopicScrip
     system, user = build_writer_prompts(topic)
 
     violations_first: list[str] = []
+    usable: TopicScriptResult | None = None  # 契約は満たすが中国語が残った 1 回目の台本
     for attempt in (1, 2):
         prompt_user = user
         if attempt == 2:
@@ -117,12 +122,17 @@ def generate_with_fallback(client: ChatClient, topic: JudgedTopic) -> TopicScrip
 
         violations = validate_topic_script(body, require_rumor_marker=require_rumor)
         if not violations:
-            return TopicScriptResult(
+            result = TopicScriptResult(
                 body=body,
                 method="llm" if attempt == 1 else "llm_retry",
                 attempts=attempt,
                 violations_first=violations_first,
             )
+            residual = residual_chinese_words(body)
+            if attempt == 2 or not residual:
+                return result
+            usable = result
+            violations = [f"中国語の単語が日本語に訳されていない: {'、'.join(residual)}"]
         logger.info(
             "script violations (attempt %d, item_id=%d): %s",
             attempt,
@@ -132,6 +142,8 @@ def generate_with_fallback(client: ChatClient, topic: JudgedTopic) -> TopicScrip
         if attempt == 1:
             violations_first = violations
 
+    if usable is not None:
+        return usable
     return TopicScriptResult(
         body=fallback_topic_script(topic),
         method=METHOD_TEMPLATE,

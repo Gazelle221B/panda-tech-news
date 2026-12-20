@@ -293,11 +293,23 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
 fi
 trap 'rm -rf "$LOCK_DIR"' EXIT
 
-log "=== 日次パイプライン開始 (engine=irodori-tts-v3 参照音声, IRODORI_TIMEOUT=${IRODORI_TIMEOUT}) ==="
+log "=== 日次パイプライン開始 (IRODORI_TIMEOUT=${IRODORI_TIMEOUT}) ==="
 
-# --- Irodori サーバ存命確認 (down なら起動し health を待つ) ---
+# --- TTS エンジン選択 (T70) ---
+# Linux 機の v5 が応答すればそれを使い、止まっている日は同一マシンの v3 で配信を続ける。
+if "$UV" run python -m karyu_tech_news.tts.irodori_v5 >> "$LOG" 2>&1; then
+  TTS_ENGINE="irodori-tts-v5"
+else
+  TTS_ENGINE="irodori-tts-v3"
+  log "WARNING: Irodori v5 (Linux 機) に接続できないため v3 を使用"
+fi
+log "TTS エンジン: ${TTS_ENGINE}"
+
+# --- Irodori v3 サーバ存命確認 (v5 使用時は不要。down なら起動し health を待つ) ---
 STARTED_SERVER=0
-if health_ok; then
+if [ "$TTS_ENGINE" = "irodori-tts-v5" ]; then
+  :
+elif health_ok; then
   log "Irodori サーバ: 既に稼働中 (既存を利用)"
 else
   log "Irodori サーバ: 未起動 → 起動"
@@ -435,7 +447,7 @@ else
   # T55 (Issue #49): produce 前の資源プリフライト。閾値超過なら produce を実行せずスキップする
   # (音声ゼロを success 扱いしない既存方針を維持: rc は非 0 で終了する)。
   if resources_ok; then
-    run_step "produce" "$UV" run python -m karyu_tech_news produce --engine irodori-tts-v3 --post
+    run_step "produce" "$UV" run python -m karyu_tech_news produce --engine "$TTS_ENGINE" --post
     PRODUCE_RC=$?
   else
     PRODUCE_RC=97  # 資源不足スキップの専用 rc (実 produce 失敗と区別するための sentinel)

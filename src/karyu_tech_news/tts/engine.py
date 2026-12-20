@@ -148,7 +148,7 @@ class MockTTSEngine:
 
 # FR-090: エンジン選択は設定 (エンジン名) で解決する。実エンジンは登録するだけで増やせる。
 # registry のキーは config/hal_persona.yaml の `primary_engine` 値と一致させる
-# (現状 `irodori-tts-v3`)。T24 で `_ENGINES["irodori-tts-v3"]` に実 Irodori を登録し、
+# (現状 `irodori-tts-v5`)。T24 で `_ENGINES["irodori-tts-v3"]` に実 Irodori を登録し、
 # 設定値が解決できる契約テストを足す (実行環境・声リファレンスの人間判断後)。
 _ENGINES: dict[str, TTSEngine] = {
     "mock": MockTTSEngine(),
@@ -168,9 +168,13 @@ def select_engine(name: str) -> TTSEngine:
         from karyu_tech_news.tts.irodori import IrodoriTTSEngine
 
         return IrodoriTTSEngine()
+    if name == "irodori-tts-v5":  # T70 (ADR-0010): Linux 機の irodori-cpu
+        from karyu_tech_news.tts.irodori_v5 import IrodoriV5Engine
+
+        return IrodoriV5Engine()
     if name == "kokoro":
         from karyu_tech_news.tts.kokoro import KokoroTTSEngine
 
         return KokoroTTSEngine()
-    available = ", ".join([*sorted(_ENGINES), "irodori-tts-v3", "kokoro"])
+    available = ", ".join([*sorted(_ENGINES), "irodori-tts-v3", "irodori-tts-v5", "kokoro"])
     raise TTSError(f"未知の TTS エンジン: {name!r} (利用可能: {available})")

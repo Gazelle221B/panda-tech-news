@@ -1,0 +1,12 @@
+[Unit]
+Description=panda-tech-news Cohere Transcribe 2.0 (CPU only, loopback)
+
+[Service]
+Environment=CUDA_VISIBLE_DEVICES= HF_HUB_OFFLINE=1
+ExecStart=%h/panda-audio/asr/.venv/bin/python %h/panda-audio/asr_server.py --port 18451
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
