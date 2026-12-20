@@ -246,18 +246,31 @@ _SIMPLIFIED_HAN = frozenset(
 )
 # 公開名 (T46 Copilot レビュー: coverage.py が非公開シンボルに直接依存していた)。
 # 後方互換のため旧名 `_CHINESE_TITLE_SIGNAL_HAN` もエイリアスとして維持する。
+# 日本語でも普通に使う字は除く (Issue #115: 「利用条件」が「この話題」に置き換わっていた)。
+# 読み付け括弧の処理 (strip_pronunciation_parentheticals) は「机器之心」などの見出し語に
+# 使うため、_SIMPLIFIED_HAN 側には残す。
 CHINESE_TITLE_SIGNAL_HAN = (_SIMPLIFIED_HAN | frozenset("刚个办兴广责问让适级头为")) - frozenset(
-    "参争与"
+    "参争与双叶号担据条残机"
 )
 _CHINESE_TITLE_SIGNAL_HAN = CHINESE_TITLE_SIGNAL_HAN
 CHINESE_TITLE_PLACEHOLDER = "この話題"
+# 日本語と共通の字だけで書かれた中国語。「選手机」「無双11」は日本語なので除く。
+_CHINESE_WORD_RE = re.compile(r"(?<!選)手机|(?<!無)双11|无人机")
+
+
+def has_chinese_signal(text: str) -> bool:
+    """中国語と判断できる字か単語を含むか (原題の退避と読みカバレッジ観測で共用)."""
+    return (
+        any(ch in CHINESE_TITLE_SIGNAL_HAN for ch in text)
+        or _CHINESE_WORD_RE.search(text) is not None
+    )
 
 
 def _is_chinese_title_quote(text: str) -> bool:
     return (
         _HAN_RE.search(text) is not None
         and _HIRAGANA_RE.search(text) is None
-        and any(ch in _CHINESE_TITLE_SIGNAL_HAN for ch in text)
+        and has_chinese_signal(text)
     )
 
 
