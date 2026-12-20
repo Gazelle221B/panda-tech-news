@@ -1981,6 +1981,7 @@ def test_daily_pipeline_returns_nonzero_when_produce_fails_after_alert(tmp_path:
         """#!/usr/bin/env bash
 echo "UV:$*" >&2
 case "$*" in
+  *"karyu_tech_news.tts.irodori_v5"*) exit 1 ;;
   *"karyu_tech_news collect --post"*) exit 0 ;;
   *"karyu_tech_news draft --variant A --post"*) exit 0 ;;
   *"karyu_tech_news produce --engine irodori-tts-v3 --post"*) exit 7 ;;

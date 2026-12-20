@@ -1,0 +1,9 @@
+# asr_server.py 専用の venv 用 (番組本体の依存ではない)
+--extra-index-url https://download.pytorch.org/whl/cpu
+accelerate==1.16.0
+librosa==1.0.1
+protobuf==7.37.1
+sentencepiece==0.2.3
+soundfile==0.14.0
+torch==2.16.0+cpu
+transformers==5.27.1

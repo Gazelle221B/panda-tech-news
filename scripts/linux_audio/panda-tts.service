@@ -1,0 +1,11 @@
+[Unit]
+Description=panda-tech-news Irodori-TTS v5 (irodori-cpu, CPU only, loopback)
+
+[Service]
+ExecStart=%h/panda-audio/irodori-cpu serve irodori-tts-v5 --add-voice hal=%h/panda-audio/hal.voice.gguf --host 127.0.0.1 --port 18450
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

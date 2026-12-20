@@ -11,6 +11,7 @@ Sprint 1B Ticket T17。writer LLM に 1 トピック分のプレーンテキス�
 from __future__ import annotations
 
 import math
+import re
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -174,6 +175,9 @@ def build_writer_prompts(topic: JudgedTopic) -> tuple[str, str]:
         "AI・IT のような一般に定着した略語には不要\n"
         "- 使い分け: 定着済みの固有名詞は上のカナ表記+括弧原語併記のみを使い、"
         "読みが自明でない新出語だけに [[表記|カタカナ読み]] を使う。同じ語に両方を重ねない\n"
+        "- 上記の原語併記と読み付け以外に、中国語の単語を本文へ残さず日本語に訳す"
+        "(例: 硬件→ハードウェア、场景→利用場面、谷歌→グーグル)。"
+        "訳が定まらない製品名や企業名は [[表記|カタカナ読み]] を使う\n"
         "- 記事本文の転載禁止。要約と HAL 自身の解説のみ\n"
         "- 事実はタイトルと概要に書かれたものだけを使う。入力にない企業名・製品名・人名・"
         "サービス名・数値・日付・出来事を足さない。「主要企業」「複数社」のように名前が"
@@ -204,6 +208,38 @@ def generate_topic_script(client: ChatClient, topic: JudgedTopic) -> str:
     system, user = build_writer_prompts(topic)
     response = client.chat(system=system, user=user)
     return response.content
+
+
+# 読み付け [[表記|カナ]] と原語併記 (括弧書き) は契約どおりの中国語なので除いて調べる。
+_ALLOWED_ORIGINAL_RE = re.compile(r"\[\[[^\]]*\]\]|[（(][^）)ぁ-ゟ]*[）)]")
+_HAN_RUN_RE = re.compile(r"[㐀-䶿一-鿿]+")
+# 日本語と同じ字形だけで書かれ、文字からは見分けられない中国語の単語
+_SHARED_GLYPH_CHINESE = ("硬件", "云科技")
+# CP932 に無いが、常用漢字表にある字
+_JOYO_OUTSIDE_CP932 = frozenset("塡剝頰")
+
+
+def _is_outside_japanese(ch: str) -> bool:
+    """日本語の文字コード (CP932) に無い漢字か。「条」「担」など日中共通の字は False."""
+    if ch in _JOYO_OUTSIDE_CP932:
+        return False
+    try:
+        ch.encode("cp932")
+    except UnicodeEncodeError:
+        return True
+    return False
+
+
+def residual_chinese_words(text: str) -> list[str]:
+    """本文に訳されず残った中国語の単語を出現順に返す (T70)."""
+    words = _HAN_RUN_RE.findall(_ALLOWED_ORIGINAL_RE.sub(" ", text))
+    return [
+        word
+        for word in dict.fromkeys(words)
+        if word == "谷歌"  # 部分一致だと「渋谷歌舞伎」も拾う
+        or any(_is_outside_japanese(ch) for ch in word)
+        or any(term in word for term in _SHARED_GLYPH_CHINESE)
+    ]
 
 
 def validate_topic_script(text: str, *, require_rumor_marker: bool = False) -> list[str]:

@@ -603,7 +603,7 @@ def produce(
     from karyu_tech_news.store.repo import init_db as init_database
     from karyu_tech_news.store.schema import EpisodeDraft
     from karyu_tech_news.tts.annotate import load_emoji_annotation
-    from karyu_tech_news.tts.asr_gate import AsrUnavailableError, WhisperAsrBackend
+    from karyu_tech_news.tts.asr_gate import AsrUnavailableError, build_asr_backend
     from karyu_tech_news.tts.coverage import analyze_coverage, format_coverage_summary
     from karyu_tech_news.tts.engine import TTSError, select_engine
     from karyu_tech_news.tts.normalize import load_reading_dict, split_markdown_topics
@@ -704,10 +704,10 @@ def produce(
             raise typer.Exit(code=1) from exc
 
         # ASR 品質ゲート (T58, Issue #54): 明示的に有効化した場合のみ構築する。
-        # WhisperAsrBackend の構築自体は常に安全 (whisper 実体は transcribe 時に遅延
+        # backend の構築自体は常に安全 (リモート接続も whisper 実体は transcribe 時に遅延
         # ロードするため)。未導入で有効化された場合は synthesize_script 内から
         # AsrUnavailableError が伝播し、ここで fail-fast する (黙って無効化しない)。
-        asr_backend = WhisperAsrBackend() if asr_gate_enabled else None
+        asr_backend = build_asr_backend() if asr_gate_enabled else None
         # ASR 曖昧域 LLM 判定 (T66, Issue #76): asr_gate 有効時のみ構築を試みる。
         # プロファイル未解決・API キー未設定・LLM 不通は build_llm_asr_judge 内で
         # fail-open 済み (None を返す) — ここでは例外を送出しない。None の場合、

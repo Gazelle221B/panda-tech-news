@@ -43,12 +43,18 @@ fast path の数字整合ガード (2026-08-02 レビュー差し戻し対応): 
 from __future__ import annotations
 
 import difflib
+import logging
+import os
 import re
 import tempfile
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
+
+import httpx
+
+logger = logging.getLogger(__name__)
 
 # 類似度がこれ未満なら「文が丸ごと別物」とみなし mismatch (閾値の実測根拠はモジュール
 # docstring 参照)。judge があっても呼ばない (明白な不一致に LLM は不要)。
@@ -68,6 +74,9 @@ _NORMALIZE_STRIP_RE = re.compile(r"[\s　。、,.!?！？「」『』・…]+")
 # fast path の数字整合ガード用: 正規化後テキストから半角数字の連続を抽出する
 # (2026-08-02 レビュー差し戻し対応, モジュール docstring 参照)。
 _DIGITS_RE = re.compile(r"\d+")
+# fast path の極性ガード用 (T70): 「増→減」「できません→できます」は 1〜2 字の違いで
+# 類似度が 0.85 を超えるため、出現順の列が食い違えば数字と同じく曖昧域へ落とす。
+_POLARITY_RE = re.compile(r"ません|ない|なかった|不可能|可能|増|減|上昇|低下|下落|以上|以下|未満")
 
 # アルファベット表記 ⇔ カナ読みの変換テーブル (Issue #107)。
 #
@@ -214,7 +223,8 @@ def verify_sentence(
     - 類似度 < `SIMILARITY_MISMATCH_THRESHOLD` → "mismatch" (文が丸ごと別物、judge 不呼出)。
     - 類似度 >= `FAST_PATH_SIMILARITY` かつ長さ比が `LENGTH_RATIO_INSERTION_THRESHOLD`
       以下 **かつ数字列 (`\\d+`) が期待文・書き起こしで完全一致** → "ok" (fast path、
-      judge 不呼出)。数字列の不一致 (誤読・脱落・片側のみ漢数字表記など) は、類似度・
+      judge 不呼出)。増減・否定などの極性語 (`_POLARITY_RE`) も同様に一致を求める (T70)。
+      数字列の不一致 (誤読・脱落・片側のみ漢数字表記など) は、類似度・
       長さ比が正常でも fast path を通さず曖昧域へ落とす (2026-08-02 レビュー差し戻し
       対応、モジュール docstring 参照)。
     - それ以外 (曖昧域) は `judge` が指定されていれば判定を委譲する。judge が None を
@@ -225,10 +235,16 @@ def verify_sentence(
     norm_transcript = _normalize(transcript)
     similarity = difflib.SequenceMatcher(None, norm_expected, norm_transcript).ratio()
     length_ratio = len(norm_transcript) / max(len(norm_expected), 1)
-    digits_match = _digit_sequences(norm_expected) == _digit_sequences(norm_transcript)
+    polarity_match = _POLARITY_RE.findall(norm_expected) == _POLARITY_RE.findall(norm_transcript)
+    facts_match = polarity_match and _digit_sequences(norm_expected) == _digit_sequences(
+        norm_transcript
+    )
 
     def _mechanical_status() -> AsrVerdictStatus:
-        return "insertion" if length_ratio > LENGTH_RATIO_INSERTION_THRESHOLD else "ok"
+        if length_ratio > LENGTH_RATIO_INSERTION_THRESHOLD:
+            return "insertion"
+        # 意味が逆の音声は、judge に聞けないときも通さない (T70)
+        return "ok" if polarity_match else "mismatch"
 
     status: AsrVerdictStatus
     if similarity < SIMILARITY_MISMATCH_THRESHOLD:
@@ -236,7 +252,7 @@ def verify_sentence(
     elif (
         similarity >= FAST_PATH_SIMILARITY
         and length_ratio <= LENGTH_RATIO_INSERTION_THRESHOLD
-        and digits_match
+        and facts_match
     ):
         status = "ok"
     elif judge is not None:
@@ -283,3 +299,57 @@ class WhisperAsrBackend:
             tmp_path.unlink(missing_ok=True)
         text = result.get("text", "") if isinstance(result, dict) else result
         return str(text).strip()
+
+
+ASR_BASE_URL_ENV = "LINUX_ASR_BASE_URL"
+REMOTE_ASR_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+REMOTE_ASR_MAX_RETRIES = 2  # FR-013 (llm / fetcher と同値)
+
+
+class RemoteAsrBackend:
+    """Linux 機の OpenAI 互換 `/v1/audio/transcriptions` を使う `AsrBackend` (T70, ADR-0010).
+
+    リトライしても失敗した場合は、以降をローカル Whisper に切り替える。Linux 機の停止で
+    配信を止めないため。Whisper も未導入なら `AsrUnavailableError` が伝播する。
+    """
+
+    def __init__(self, base_url: str) -> None:
+        self._url = f"{base_url.rstrip('/')}/v1/audio/transcriptions"
+        self._fallback: AsrBackend | None = None
+
+    def transcribe(self, wav_bytes: bytes) -> str:
+        if self._fallback is None:
+            text = self._request(wav_bytes)
+            if text is not None:
+                return text
+            logger.warning("Linux 機の ASR が使えないため、ローカル Whisper に切り替えます")
+            self._fallback = WhisperAsrBackend()
+        return self._fallback.transcribe(wav_bytes)
+
+    def _request(self, wav_bytes: bytes) -> str | None:
+        """書き起こしを返す。失敗時は None (接続先はログに出さない)."""
+        for attempt in range(REMOTE_ASR_MAX_RETRIES + 1):
+            try:
+                resp = httpx.post(
+                    self._url,
+                    files={"file": ("sentence.wav", wav_bytes, "audio/wav")},
+                    timeout=REMOTE_ASR_TIMEOUT,
+                )
+                resp.raise_for_status()
+                text = resp.json()["text"]
+                if isinstance(text, str) and text.strip():
+                    return text.strip()
+                reason = "empty or invalid response"
+            except httpx.InvalidURL:
+                logger.warning("%s の形式が不正です", ASR_BASE_URL_ENV)
+                return None
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                reason = type(exc).__name__
+            logger.info("ASR request failed (%d/%d): %s", attempt + 1, REMOTE_ASR_MAX_RETRIES + 1, reason)
+        return None
+
+
+def build_asr_backend() -> AsrBackend:
+    """`LINUX_ASR_BASE_URL` があれば Linux 機、無ければローカル Whisper を返す."""
+    base_url = os.getenv(ASR_BASE_URL_ENV)
+    return RemoteAsrBackend(base_url) if base_url else WhisperAsrBackend()

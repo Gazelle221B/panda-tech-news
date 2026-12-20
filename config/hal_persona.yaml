@@ -43,7 +43,7 @@ style_avoid:
   - ゲーム/アニメ本編の重大ネタバレ
 
 tts:
-  primary_engine: irodori-tts-v3
+  primary_engine: irodori-tts-v5
   voice_strategy: voicedesign-then-speaker-inversion   # Sprint 2 検証項目 (確定仕様ではない)
   reading_dict: config/reading_dict.yaml               # FR-092 固有名詞読み辞書 (Sprint 2 で整備)
   # VoiceDesign キャプション (T34): 参照音声(地声)に対し「どう話すか」を上書きする自然文。
@@ -59,6 +59,8 @@ tts:
   # T58 ASR 品質ゲート (Issue #54): 文単位合成後にローカル ASR で幻話疑いを検出しリトライする。extra qa-asr が必要。
   # 2026-08-01 有効化: 参照音声ベースの HAL 声は幻話 (台本外発話) を確率的に挿入する実測があるため、
   # 本番 produce では常時オン。実行環境は `uv sync --extra qa-asr` 済みであること (未導入なら produce は fail-fast)。
+  # 2026-12-21 (T70): `.env` の LINUX_ASR_BASE_URL があれば Linux 機の Cohere Transcribe 2.0 を使い、
+  # 使えないときはローカル Whisper (extra qa-asr) に切り替える。
   asr_gate: true
   # T66 ASR 曖昧域 LLM 判定 (Issue #76): 機械比較 (類似度/長さ比) だけでは検出できない
   # 数字誤読 (例: 「2027年」→「2017年」) を、曖昧域 (類似度 0.5〜0.85未満 / 長さ比異常)

@@ -14,3 +14,12 @@ def _no_forced_color(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
+
+@pytest.fixture(autouse=True)
+def _no_linux_audio_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    """開発機の実 .env にある Linux 機の接続先をテストへ漏らさない (T70).
+
+    load_dotenv は既存の変数を上書きしないため、削除でなく空文字で固定する。
+    """
+    monkeypatch.setenv("IRODORI_V5_BASE_URL", "")
+    monkeypatch.setenv("LINUX_ASR_BASE_URL", "")

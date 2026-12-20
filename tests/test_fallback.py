@@ -169,3 +169,32 @@ def test_generate_with_fallback_tier4_requires_rumor_marker() -> None:
 
     assert result.method == "template"
     assert "噂" in result.body
+
+
+CHINESE_LEFT = (
+    "**Hook:** 新しい硬件が発表されました。\n"
+    "**Insight:** 多场景で使えます。\n"
+    "**Action:** 続報を確認しましょう。"
+)
+CLEAN = (
+    "**Hook:** 新しいハードウェアが発表されました。\n"
+    "**Insight:** 多様な場面で使えます。\n"
+    "**Action:** 続報を確認しましょう。"
+)
+
+
+def test_residual_chinese_triggers_one_rewrite() -> None:
+    """訳し残した中国語を具体的に伝えて書き直させる (T70)."""
+    client = _client_returning(CHINESE_LEFT, CLEAN)
+    result = generate_with_fallback(client, _topic())
+    assert (result.method, result.body) == ("llm_retry", CLEAN)
+    feedback = client.chat.call_args_list[1].kwargs["user"]
+    assert "硬件" in feedback and "多场景" in feedback
+
+
+def test_residual_chinese_never_drops_to_template() -> None:
+    """書き直しが失敗・違反・未改善でも、内容のある台本を定型文で捨てない (T70)."""
+    for second in (CHINESE_LEFT, "壊れた出力", LLMError("down")):
+        result = generate_with_fallback(_client_returning(CHINESE_LEFT, second), _topic())
+        assert result.body == CHINESE_LEFT
+        assert result.method in ("llm", "llm_retry")
