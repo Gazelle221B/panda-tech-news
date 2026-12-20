@@ -3,7 +3,7 @@
 - ステータス: Accepted
 - 日付: 2026-12-21
 - 決定者: プロダクトオーナーの委任による Claude Fable 5.2 の代理判断
-- 関連: [ADR-0004](./ADR-0004-rsshub-selfhost.md) / [ADR-0009](./ADR-0009-linux-local-llm-multi-model.md) / [ADR-0010](./ADR-0010-linux-cpu-tts-asr.md)
+- 関連: [ADR-0004](./ADR-0004-rsshub-self-host.md) / [ADR-0009](./ADR-0009-linux-local-llm-multi-model.md) / [ADR-0010](./ADR-0010-linux-cpu-tts-asr.md)
 
 ## コンテキスト
 
