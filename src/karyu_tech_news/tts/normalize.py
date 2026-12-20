@@ -235,29 +235,42 @@ _HIRAGANA_RE = re.compile(r"[ぁ-ゟ]")
 _QUOTED_RE = re.compile(r"「([^」]*)」")
 # 簡体字特有 (日本語新字体と字形が異なる) 高頻度文字。中国語原題の確証に使う。
 # 共有字 (国 学 会 体 来 万 数 医 区 等 = 日本語新字体と同形) は意図的に除外。
-# 争 参 双 叶 号 担 据 条 残 机 も日本語で普通に使うため含めない (Issue #115:
-# 「利用条件」が中国語の原題とみなされ「この話題」に置き換わっていた)。
 _SIMPLIFIED_HAN = frozenset(
-    "电发东车书长门问题马龙风飞见现实战应产优传总处复币录网罗联获营认让设证识护击损银难"
+    "电发东车书长门问题马龙风飞见现实战应产优传总处复币录据网罗联获营认让设证识护击损银难"
     "验销额亿灵续闻监构该场选开关间时这过还进远边转较钟际团图价习张划评试语资业务员观规严"
-    "众货质购贸费软轻输载连运钱铁错队阶险顺顾频颗颜驱鸟鸡齐齿龟丰临举义乐乡买亚仅从仓伟"
-    "伤伦伪侧侨偿厂历压县变叠团圆园块坚执扩扫拥摆术权标树桥检欢职"
+    "众货质购贸费软轻输载连运钱铁错队阶险顺顾频颗颜驱鸟鸡齐齿龟丰临举义乐乡买争亚仅从仓伟"
+    "伤伦伪侧侨偿厂历压县参双变叠号叶团圆园块坚执扩扫担拥据摆术机权条标树桥检欢残职"
     # T42 Codex 実証: 短い簡体字タイトル (例:「竞争」) が未収録で素通りしていた。
     # 各字を日本語新字体と 1 字ずつ字形比較し、明確に異なるもののみ追加 (同形字は含めない)。
     "态势报线统经说视计讯论读类织页项顶竞"
 )
 # 公開名 (T46 Copilot レビュー: coverage.py が非公開シンボルに直接依存していた)。
 # 後方互換のため旧名 `_CHINESE_TITLE_SIGNAL_HAN` もエイリアスとして維持する。
-CHINESE_TITLE_SIGNAL_HAN = _SIMPLIFIED_HAN | frozenset("刚个办兴广责问让适级头为")
+# 日本語でも普通に使う字は除く (Issue #115: 「利用条件」が「この話題」に置き換わっていた)。
+# 読み付け括弧の処理 (strip_pronunciation_parentheticals) は「机器之心」などの見出し語に
+# 使うため、_SIMPLIFIED_HAN 側には残す。
+CHINESE_TITLE_SIGNAL_HAN = (_SIMPLIFIED_HAN | frozenset("刚个办兴广责问让适级头为")) - frozenset(
+    "参争与双叶号担据条残机"
+)
 _CHINESE_TITLE_SIGNAL_HAN = CHINESE_TITLE_SIGNAL_HAN
 CHINESE_TITLE_PLACEHOLDER = "この話題"
+# 日本語と共通の字だけで書かれた中国語。「選手机」「無双11」は日本語なので除く。
+_CHINESE_WORD_RE = re.compile(r"(?<!選)手机|(?<!無)双11|无人机")
+
+
+def has_chinese_signal(text: str) -> bool:
+    """中国語と判断できる字か単語を含むか (原題の退避と読みカバレッジ観測で共用)."""
+    return (
+        any(ch in CHINESE_TITLE_SIGNAL_HAN for ch in text)
+        or _CHINESE_WORD_RE.search(text) is not None
+    )
 
 
 def _is_chinese_title_quote(text: str) -> bool:
     return (
         _HAN_RE.search(text) is not None
         and _HIRAGANA_RE.search(text) is None
-        and any(ch in _CHINESE_TITLE_SIGNAL_HAN for ch in text)
+        and has_chinese_signal(text)
     )
 
 

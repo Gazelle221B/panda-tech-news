@@ -575,14 +575,25 @@ def test_split_markdown_topics_all_empty_returns_empty_list() -> None:
 
 @pytest.mark.parametrize(
     "word",
-    ["利用条件", "暗号資産", "役割分担", "双方向", "残高参照", "競争", "証拠", "机上検証", "泰山一号"],
+    ["利用条件", "暗号資産", "役割分担", "双方向", "残高", "据置価格", "机上検証", "叶姉妹",
+     "泰山一号", "選手机", "真・三國無双11"],
 )
 def test_quoted_japanese_words_are_kept(word: str) -> None:
     """日本語でも使う字を中国語原題の手がかりにしない (Issue #115)."""
     text = f"「{word}」を確認しましょう。"
-    assert sanitize_chinese_title_quotes(text) == text
+    assert prepare_tts_text(text, {}) == text
 
 
-@pytest.mark.parametrize("title", ["持续学习", "智能组织", "网易叭哥说", "玻璃翼计划", "竞争"])
+@pytest.mark.parametrize(
+    "title",
+    ["持续学习", "智能组织", "网易叭哥说", "竞争", "Agent手机", "苹果手机", "手机出海", "无人机", "双11"],
+)
 def test_quoted_chinese_titles_are_still_replaced(title: str) -> None:
-    assert title not in sanitize_chinese_title_quotes(f"「{title}」が話題です。")
+    assert prepare_tts_text(f"「{title}」の続報です。", {}) == "この話題の続報です。"
+
+
+def test_media_name_with_reading_is_spoken_once() -> None:
+    """引用の判定から外した字でも、読み付け括弧の処理は変えない."""
+    assert prepare_tts_text("机器之心（ジーチーシン）が報じた。", {"机器之心": "ジーチージーシン"}) == (
+        "ジーチーシンが報じた。"
+    )
