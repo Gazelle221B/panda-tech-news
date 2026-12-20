@@ -12,7 +12,7 @@
   - **Linux 機ごと止まった日は配信しない** (オーナー決定)。有料 API への自動切り替えは入れない。
   - そのほか、台本を作れない日に前回の台本を配信しない (PR #116)、かぎ括弧内の日本語を「この話題」に置き換えない (PR #117)、v4 検証コードの削除 (PR #118、Windows の `karyu-shadow-v4` は登録解除)、ruff と mypy のエラー解消 (PR #119)。
   - **結果**: 平日 06:30 の本番 (12/21) は 8 分 26 秒で YouTube 限定公開まで成功した (draft #104、5 本、264.6 秒、-16.3 LUFS、TTS は irodori-tts-v5)。12 月は、それまで 14 回中 6 回、ASR ゲートで音声を出せなかった。
-  - **既知の制約**: Windows 機の Docker Desktop が止まっており、RSSHub 経由の 3 ソースが 12 月は毎回失敗している (6/10)。対応は検討中。
+  - **RSSHub**: Windows 機の Docker Desktop が止まっており、RSSHub 経由の 3 ソースが 12 月は毎回失敗していた (6/10)。RSSHub を Linux 機へ移した (T75, ADR-0011)。12/22 の本番で 9/10 になるかを確かめる。
   - Mac mini の旧 launchd ジョブ (`com.karyu.daily-pipeline`) は停止し、plist を `~/Library/LaunchAgents.disabled/` へ移した。本番は Windows 機のタスクスケジューラだけ。
   - 品質ゲート: pytest **912 passed, 2 skipped** / ruff 0 / mypy strict 0 (98 files)。
   - 次: [#103](https://github.com/Gazelle221B/panda-tech-news/issues/103) (`main.py` の分割) は、平日 3 回続けて完走してから着手する。
@@ -123,7 +123,7 @@
 | `https://www.jiqizhixin.com/rss` がデータサービスへリダイレクト | `enabled: false` で保持、代替に量子位 |
 | `https://www.pingwest.com/feed` が404 | 初期10本から除外、虎嗅で代替 |
 | GitHub Atom URL のローカル feedparser 動作 | 未検証 |
-| RSSHub セルフホスト Docker Desktop での起動性 | Windows 機で Docker Desktop が起動しておらず、12 月は 3 ソースが毎回失敗 (2026-12-21 確認) |
+| RSSHub の稼働 | Windows 機の Docker Desktop が起動せず 12 月は 3 ソースが毎回失敗していた。2026-12-21 に Linux 機へ移した (ADR-0011) |
 | Hugging Face Daily Papers の公式 RSS 不在 | 初期スコープ外、1B以降 |
 
 ## Codex レビューの直近結果

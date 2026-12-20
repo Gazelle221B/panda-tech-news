@@ -16,6 +16,7 @@
 | 進行・収集・投稿 | Windows 機 | タスク `karyu-daily-pipeline` (平日 06:30)。ログは `data/logs/daily_*.log` |
 | 選定・執筆・ASR の曖昧判定 | Linux 機 | llama-swap の 3 モデル ([ADR-0009](./adr/ADR-0009-linux-local-llm-multi-model.md))。接続先は `.env` の `LINUX_LLM_BASE_URL` |
 | 音声合成・文字起こし | Linux 機 (CPU) | systemd ユーザーサービス `panda-tts` (Irodori v5) / `panda-asr` (Cohere Transcribe 2.0) ([ADR-0010](./adr/ADR-0010-linux-cpu-tts-asr.md))。設置手順は `docs/test-logs/2026-12-21-T70-linux-audio.md` |
+| RSSHub | Linux 機 (Docker) | `~/panda-rsshub` の `karyu-rsshub`。Windows 機は `.env` の `RSSHUB_BASE_URL` で指す ([ADR-0011](./adr/ADR-0011-rsshub-on-linux.md)) |
 | 音声の予備 | Windows 機 | Irodori v3 と Whisper。音声サービスが応答しない日だけ使う |
 
 Linux 機ごと止まった日は配信しない (オーナー決定)。Mac mini の旧 launchd ジョブは停止済み。
@@ -23,7 +24,7 @@ Linux 機ごと止まった日は配信しない (オーナー決定)。Mac mini
 ## 3. 作業中・次の作業
 
 - [#103](https://github.com/Gazelle221B/panda-tech-news/issues/103) `main.py` の分割: 新しい構成で平日 3 回続けて完走してから、`produce` → `publish` の順に別 PR で行う。`tests/` は変えない。
-- RSSHub: Windows 機の Docker Desktop が止まっていて、12 月は 3 ソースが毎回失敗している (6/10)。対応方針を検討中。
+- RSSHub: Windows 機の Docker Desktop が止まり、12 月は 3 ソースが毎回失敗していた。Linux 機へ移した (ADR-0011)。12/22 の本番で収集が 9/10 になるかを確かめる。
 
 ## 4. 引き継ぐ人/AI が最初にやること
 
