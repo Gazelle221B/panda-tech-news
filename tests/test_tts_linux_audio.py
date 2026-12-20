@@ -53,6 +53,7 @@ def test_v5_request_ignores_v3_settings(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("IRODORI_TIMEOUT", "1800")
     monkeypatch.setenv("IRODORI_CAPTION", "v3")
     monkeypatch.setenv("IRODORI_API_KEY", "v3-key")
+    monkeypatch.delenv("IRODORI_V5_API_KEY", raising=False)
     with patch("httpx.post", return_value=_response(500)) as post, pytest.raises(TTSError):
         select_engine("irodori-tts-v5").synthesize(SynthesisRequest(text="テスト", voice_id="hal"))
     assert post.call_args.args[0] == "http://linux.invalid:8450/v1/audio/speech"

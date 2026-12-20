@@ -95,7 +95,8 @@ def make_handler(transcribe: Transcriber) -> type[BaseHTTPRequestHandler]:
                 self._reply(404, {"error": "not found"})
                 return
             raw_length = self.headers.get("Content-Length") or ""
-            length = int(raw_length) if raw_length.isascii() and raw_length.isdigit() else 0
+            valid = raw_length.isascii() and raw_length.isdigit() and len(raw_length) <= 12
+            length = int(raw_length) if valid else 0
             if not 0 < length <= MAX_BODY_BYTES:
                 self.close_connection = True
                 self._reply(413 if length else 400, {"error": "invalid body size"})
