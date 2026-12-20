@@ -51,11 +51,14 @@ def test_v5_request_ignores_v3_settings(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("IRODORI_BASE_URL", "http://v3.invalid")
     monkeypatch.setenv("IRODORI_MODEL", "irodori-tts")
     monkeypatch.setenv("IRODORI_TIMEOUT", "1800")
+    monkeypatch.setenv("IRODORI_CAPTION", "v3")
+    monkeypatch.setenv("IRODORI_API_KEY", "v3-key")
     with patch("httpx.post", return_value=_response(500)) as post, pytest.raises(TTSError):
         select_engine("irodori-tts-v5").synthesize(SynthesisRequest(text="テスト", voice_id="hal"))
     assert post.call_args.args[0] == "http://linux.invalid:8450/v1/audio/speech"
     assert post.call_args.kwargs["json"]["model"] == "irodori-tts-v5"
     assert "irodori" not in post.call_args.kwargs["json"]
+    assert post.call_args.kwargs["headers"] == {}
     assert post.call_args.kwargs["timeout"] == irodori_v5.TIMEOUT_SECONDS
 
 
@@ -90,7 +93,7 @@ def test_remote_asr_retries_then_returns_text() -> None:
 
 @pytest.mark.parametrize(
     "outcome",
-    [httpx.ConnectError("down"), _response(200, text="<html>"), _response(200, json={"x": 1})],
+    [httpx.ConnectError("down"), _response(200, text="<html>"), _response(200, json={"x": 1}), _response(200, json={"text": " "})],
 )
 def test_remote_asr_switches_to_whisper_once(
     outcome: object, caplog: pytest.LogCaptureFixture
@@ -117,6 +120,7 @@ def test_remote_asr_switches_to_whisper_once(
     [
         ("日本では利用できません。", "日本では利用できます。"),
         ("前年比800%増という報告です。", "前年比800%減という報告です。"),
+        ("国内でサービスを開始することが可能です。", "国内でサービスを開始することが不可能です。"),
     ],
 )
 def test_polarity_change_reaches_judge(expected: str, heard: str) -> None:
@@ -124,6 +128,9 @@ def test_polarity_change_reaches_judge(expected: str, heard: str) -> None:
     judge.judge.return_value = "mismatch"
     assert asr_gate.verify_sentence(expected, heard, judge=judge).status == "mismatch"
     judge.judge.assert_called_once()
+    judge.judge.return_value = None  # 判定不能でも、judge 不在でも通さない
+    assert asr_gate.verify_sentence(expected, heard, judge=judge).status == "mismatch"
+    assert asr_gate.verify_sentence(expected, heard).status == "mismatch"
 
 
 @pytest.mark.parametrize(
@@ -132,6 +139,7 @@ def test_polarity_change_reaches_judge(expected: str, heard: str) -> None:
         ("2800超の未解決問題", "2800を超える未解決問題"),
         ("2.5億件超の実ソース", "2.5億件を超える実ソース"),
         ("シェアは60%超。", "シェアは60%超え。"),
+        ("100人超のうち20人", "100人超えのうち20人"),
         ("GPT-5超知能", "GPT-5超知能"),
         ("超の付く人気", "超の付く人気"),
     ],
@@ -147,3 +155,10 @@ def test_words_left_in_december_scripts_are_resolved() -> None:
         prepare_tts_text(text, readings)
         == "ファーウェイクラウド が多様な場面で対話するエーアイハードウェアを発表。"
     )
+
+
+@pytest.mark.parametrize("text", ["渋谷歌舞伎を上演。", "12月20日 (日) に公開。"])
+def test_ordinary_japanese_is_left_alone(text: str) -> None:
+    readings = load_reading_dict(PROJECT_ROOT / "config/reading_dict.yaml")
+    assert prepare_tts_text(text, readings) == text
+    assert prepare_tts_text("谷歌が発表。", readings) == "グーグルが発表。"

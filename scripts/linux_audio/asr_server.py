@@ -25,7 +25,8 @@ import torch
 from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
 MODEL_ID = "CohereLabs/cohere-transcribe-2.0"
-MAX_BODY_BYTES = 64 * 1024 * 1024
+MAX_BODY_BYTES = 16 * 1024 * 1024  # 48kHz / 16bit / mono で約 170 秒
+MAX_PENDING = 2  # 処理中 1 件 + 待ち 1 件。超えたら 503
 SAMPLE_RATE = 16000
 
 logger = logging.getLogger("panda-asr")
@@ -40,8 +41,8 @@ class Transcriber:
         self._lock = threading.Lock()  # CPU を取り合わないよう 1 件ずつ処理する
 
     def __call__(self, wav: bytes) -> str:
-        audio, _ = librosa.load(io.BytesIO(wav), sr=SAMPLE_RATE)
         with self._lock, torch.inference_mode():
+            audio, _ = librosa.load(io.BytesIO(wav), sr=SAMPLE_RATE)
             inputs = self._processor.apply_transcription_request(audio, language="ja").to(
                 "cpu", dtype=self._model.dtype
             )
@@ -55,19 +56,23 @@ class Transcriber:
 
 
 def extract_file(content_type: str, body: bytes) -> bytes | None:
-    """multipart/form-data から `file` の中身を取り出す."""
+    """multipart/form-data から `file` の wav を取り出す。欠損・wav 以外は None."""
     header = f"Content-Type: {content_type}\r\n\r\n".encode()
     message = BytesParser(policy=HTTP).parsebytes(header + body)
-    if not message.is_multipart():
+    if not message.is_multipart() or message.defects:
         return None
     for part in message.iter_parts():
         if part.get_param("name", header="content-disposition") == "file":
             payload = part.get_payload(decode=True)
-            return payload if isinstance(payload, bytes) else None
+            if not isinstance(payload, bytes) or payload[:4] != b"RIFF" or payload[8:12] != b"WAVE":
+                return None
+            return payload
     return None
 
 
 def make_handler(transcribe: Transcriber) -> type[BaseHTTPRequestHandler]:
+    slots = threading.BoundedSemaphore(MAX_PENDING)
+
     class Handler(BaseHTTPRequestHandler):
         timeout = 60
 
@@ -89,14 +94,27 @@ def make_handler(transcribe: Transcriber) -> type[BaseHTTPRequestHandler]:
             if self.path != "/v1/audio/transcriptions":
                 self._reply(404, {"error": "not found"})
                 return
-            length = int(self.headers.get("Content-Length") or 0)
+            raw_length = self.headers.get("Content-Length") or ""
+            length = int(raw_length) if raw_length.isascii() and raw_length.isdigit() else 0
             if not 0 < length <= MAX_BODY_BYTES:
                 self.close_connection = True
-                self._reply(413, {"error": "invalid body size"})
+                self._reply(413 if length else 400, {"error": "invalid body size"})
                 return
-            wav = extract_file(self.headers.get("Content-Type", ""), self.rfile.read(length))
-            if not wav:
-                self._reply(400, {"error": "file is required"})
+            if not slots.acquire(blocking=False):
+                self.close_connection = True
+                self._reply(503, {"error": "busy"})
+                return
+            try:
+                self._transcribe(length)
+            finally:
+                slots.release()
+
+        def _transcribe(self, length: int) -> None:
+            body = self.rfile.read(length)
+            wav = extract_file(self.headers.get("Content-Type", ""), body)
+            if len(body) != length or wav is None:
+                self.close_connection = True
+                self._reply(400, {"error": "a complete wav file is required"})
                 return
             try:
                 text = transcribe(wav)

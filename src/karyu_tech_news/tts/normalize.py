@@ -56,8 +56,9 @@ _URL_RE = re.compile(r"https?://[^\s<>\]）)」』】。、，！？]+")
 _REPLACEMENT_CHAR_REPAIRS = {
     "返り�き": "返り咲き",  # 2026-06-25 実 draft #10 で観測。記号読みを避け意味も補修。
 }
+# 1 文字は対象外 (「20日 (日)」の曜日を消さないため)。
 _DUPLICATE_PAREN_RE = re.compile(
-    r"(?P<term>[A-Za-z0-9._+/\-぀-ヿ㐀-鿿]{1,40})[ \u3000]?[（(](?P=term)[）)]"
+    r"(?P<term>[A-Za-z0-9._+/\-぀-ヿ㐀-鿿]{2,40})[ \u3000]?[（(](?P=term)[）)]"
 )
 
 
@@ -205,9 +206,15 @@ def normalize_text(text: str, reading_dict: dict[str, str]) -> str:
     return pattern.sub(lambda m: reading_dict[m.group(0)], text)
 
 
+# 前後に漢字が続くと別の語になる term (「渋谷歌舞伎」の中の「谷歌」)
+_STANDALONE_TERMS = frozenset({"谷歌"})
+
+
 def _reading_term_pattern(term: str) -> str:
     """辞書 term 用 regex。ASCII 語は長い識別子の内部で部分一致させない."""
     escaped = re.escape(term)
+    if term in _STANDALONE_TERMS:
+        return rf"(?<![㐀-䶿一-鿿]){escaped}(?![㐀-䶿一-鿿])"
     if any(ch.isascii() and ch.isalnum() for ch in term):
         right_boundary = r"[._\-]" if term.endswith("+") else r"[A-Za-z0-9._\-]"
         return rf"(?<![A-Za-z0-9._\-]){escaped}(?!{right_boundary})"
@@ -332,7 +339,7 @@ def spell_out_residual_ascii_tokens(text: str) -> str:
 # 「2800超」は「2800兆」と同音 (ちょう) で、聞き手にも ASR にも桁違いの数に聞こえる (T70)。
 _NUMBER_OVER_RE = re.compile(
     r"(?P<num>\d[\d.,]*[万億兆]*(?:[%％]|[件社台人個点年倍元円種本回枚]|か国|カ国|ドル|トークン)?)"
-    r"超(?P<tail>の|(?=[、。にをでがへもと\s]|$))"
+    r"超(?P<tail>の(?!うち|まま|ため)|(?=[、。にをでがへもとの\s]|$))"
 )
 
 

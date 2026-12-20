@@ -211,14 +211,18 @@ def generate_topic_script(client: ChatClient, topic: JudgedTopic) -> str:
 
 
 # 読み付け [[表記|カナ]] と原語併記 (括弧書き) は契約どおりの中国語なので除いて調べる。
-_ALLOWED_ORIGINAL_RE = re.compile(r"\[\[[^\]]*\]\]|[（(][^）)]*[）)]")
+_ALLOWED_ORIGINAL_RE = re.compile(r"\[\[[^\]]*\]\]|[（(][^）)ぁ-ゟ]*[）)]")
 _HAN_RUN_RE = re.compile(r"[㐀-䶿一-鿿]+")
 # 日本語と同じ字形だけで書かれ、文字からは見分けられない中国語の単語
-_SHARED_GLYPH_CHINESE = ("硬件", "谷歌", "云科技")
+_SHARED_GLYPH_CHINESE = ("硬件", "云科技")
+# CP932 に無いが、常用漢字表にある字
+_JOYO_OUTSIDE_CP932 = frozenset("塡剝頰")
 
 
 def _is_outside_japanese(ch: str) -> bool:
     """日本語の文字コード (CP932) に無い漢字か。「条」「担」など日中共通の字は False."""
+    if ch in _JOYO_OUTSIDE_CP932:
+        return False
     try:
         ch.encode("cp932")
     except UnicodeEncodeError:
@@ -232,7 +236,8 @@ def residual_chinese_words(text: str) -> list[str]:
     return [
         word
         for word in dict.fromkeys(words)
-        if any(_is_outside_japanese(ch) for ch in word)
+        if word == "谷歌"  # 部分一致だと「渋谷歌舞伎」も拾う
+        or any(_is_outside_japanese(ch) for ch in word)
         or any(term in word for term in _SHARED_GLYPH_CHINESE)
     ]
 

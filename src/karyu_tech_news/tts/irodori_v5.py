@@ -32,7 +32,9 @@ class IrodoriV5Engine(IrodoriTTSEngine):
         resolved = base_url or os.getenv(BASE_URL_ENV)
         if not resolved:
             raise TTSError(f"{BASE_URL_ENV} 未設定。.env に Linux 機の接続先を設定してください")
-        super().__init__(base_url=resolved, model=MODEL)
+        # v3 用の IRODORI_API_KEY / IRODORI_CAPTION を別サーバへ送らない
+        super().__init__(base_url=resolved, model=MODEL, api_key_env="IRODORI_V5_API_KEY")
+        self._caption = None
         self._timeout = TIMEOUT_SECONDS
 
     def name(self) -> str:

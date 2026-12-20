@@ -76,7 +76,7 @@ _NORMALIZE_STRIP_RE = re.compile(r"[\s　。、,.!?！？「」『』・…]+")
 _DIGITS_RE = re.compile(r"\d+")
 # fast path の極性ガード用 (T70): 「増→減」「できません→できます」は 1〜2 字の違いで
 # 類似度が 0.85 を超えるため、出現順の列が食い違えば数字と同じく曖昧域へ落とす。
-_POLARITY_RE = re.compile(r"ません|ない|なかった|増|減|上昇|低下|下落|以上|以下|未満")
+_POLARITY_RE = re.compile(r"ません|ない|なかった|不可能|可能|増|減|上昇|低下|下落|以上|以下|未満")
 
 # アルファベット表記 ⇔ カナ読みの変換テーブル (Issue #107)。
 #
@@ -235,12 +235,16 @@ def verify_sentence(
     norm_transcript = _normalize(transcript)
     similarity = difflib.SequenceMatcher(None, norm_expected, norm_transcript).ratio()
     length_ratio = len(norm_transcript) / max(len(norm_expected), 1)
-    facts_match = _digit_sequences(norm_expected) == _digit_sequences(
+    polarity_match = _POLARITY_RE.findall(norm_expected) == _POLARITY_RE.findall(norm_transcript)
+    facts_match = polarity_match and _digit_sequences(norm_expected) == _digit_sequences(
         norm_transcript
-    ) and _POLARITY_RE.findall(norm_expected) == _POLARITY_RE.findall(norm_transcript)
+    )
 
     def _mechanical_status() -> AsrVerdictStatus:
-        return "insertion" if length_ratio > LENGTH_RATIO_INSERTION_THRESHOLD else "ok"
+        if length_ratio > LENGTH_RATIO_INSERTION_THRESHOLD:
+            return "insertion"
+        # 意味が逆の音声は、judge に聞けないときも通さない (T70)
+        return "ok" if polarity_match else "mismatch"
 
     status: AsrVerdictStatus
     if similarity < SIMILARITY_MISMATCH_THRESHOLD:
@@ -333,9 +337,9 @@ class RemoteAsrBackend:
                 )
                 resp.raise_for_status()
                 text = resp.json()["text"]
-                if isinstance(text, str):
+                if isinstance(text, str) and text.strip():
                     return text.strip()
-                reason = "invalid response"
+                reason = "empty or invalid response"
             except httpx.InvalidURL:
                 logger.warning("%s の形式が不正です", ASR_BASE_URL_ENV)
                 return None

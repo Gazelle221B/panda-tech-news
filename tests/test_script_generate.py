@@ -483,4 +483,6 @@ def test_residual_chinese_words_ignores_contracted_originals() -> None:
     text = "[[零一万物|リンイーワンウー]]とファーウェイ (华为) が生産拡大を発表。"
     assert residual_chinese_words(text) == []
     assert residual_chinese_words("暗号資産の利用条件と役割分担、双腕の残職") == []
+    assert residual_chinese_words("渋谷歌舞伎の欠損を塡補し、塗装を剝離した。") == []
+    assert residual_chinese_words("新製品（软件を開発）を発表。") == ["软件"]
     assert residual_chinese_words("谷歌や亚马逊の硬件。谷歌も参加。") == ["谷歌", "亚马逊", "硬件"]
