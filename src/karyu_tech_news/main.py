@@ -56,6 +56,10 @@ MIN_LUFS_REQUIRED_DURATION_SEC = 5.0
 MAX_TTS_SILENCE_SEC = 3.0
 MAX_TRUE_PEAK_DBTP = -1.0
 
+# draft が台本を作らなかった (候補なし・全件不採用) ことを表す終了コード (Issue #114)。
+# 0 で返すと、日次ジョブが DB に残る前回の台本を音声化して配信してしまう。
+EXIT_NO_DRAFT = 3
+
 # 欠落文許容閾値 (Issue #98 フォローアップ3): 2026-08-05 の produce で ASR ゲートが
 # リトライ上限まで解消できなかった1文を skip した結果、従来の fail-fast (欠落文が
 # 1件でもあれば mp3 生成を中止) によりエピソード全体が中止され、その日の配信がゼロ
@@ -491,7 +495,7 @@ def draft(
                 "(先に collect を実行するか --lookback-hours を伸ばす。詳細はログ参照)",
                 fg=typer.colors.YELLOW,
             )
-            raise typer.Exit(code=0)
+            raise typer.Exit(code=EXIT_NO_DRAFT)
 
         typer.echo(result.episode.markdown)
         typer.echo("")

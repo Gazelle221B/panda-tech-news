@@ -422,3 +422,15 @@ def test_tts_engine_follows_v5_availability(tmp_path: Path, v5_rc: int, engine: 
     assert result.returncode == 0
     assert f"karyu_tech_news produce --engine {engine} --post" in log_text
     assert ("Irodori サーバ:" in log_text) is (engine == "irodori-tts-v3")
+
+
+def test_previous_script_is_not_aired_when_no_draft_was_made(tmp_path: Path) -> None:
+    """候補がない日は前回の台本を配信せず、障害とは別の文面で知らせる (Issue #114)."""
+    fake_uv = tmp_path / "uv"
+    _write_fake_uv(fake_uv, draft_rc=3, produce_rc=0, publish_rc=0)
+    result = _run_daily_pipeline(tmp_path, fake_uv, publish_youtube="1", **_SAFE_RESOURCE_KWARGS)
+    log = _log_text(tmp_path)
+    assert result.returncode == 3
+    assert "karyu_tech_news produce" not in log
+    assert "karyu_tech_news publish" not in log
+    assert "本日の配信はありません" in log

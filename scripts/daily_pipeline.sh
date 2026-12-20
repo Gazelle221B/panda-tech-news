@@ -440,7 +440,11 @@ run_step "draft"   "$UV" run python -m karyu_tech_news draft --variant A --post
 DRAFT_RC=$?
 if [ "$DRAFT_RC" -ne 0 ]; then
   log "produce スキップ (draft rc=${DRAFT_RC} — 当日台本が無いまま前回台本を再配信しない)"
-  notify_failure "draft" "$DRAFT_RC" "$LOG"
+  if [ "$DRAFT_RC" -eq 3 ]; then  # main.py の EXIT_NO_DRAFT (Issue #114)
+    notify_failure "draft" "$DRAFT_RC" "$LOG" "ℹ️ 華流テック通信: 取り上げる候補がないため、本日の配信はありません (log: ${LOG})"
+  else
+    notify_failure "draft" "$DRAFT_RC" "$LOG"
+  fi
   PRODUCE_RC="$DRAFT_RC"
   FINAL_RC="$DRAFT_RC"
 else
