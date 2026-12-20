@@ -2027,7 +2027,7 @@ esac
     assert "日次パイプライン終了 (rc=7" in log_text
 
 
-def test_produce_defaults_to_linux_local_asr_judge(tmp_path: Path) -> None:
+def test_produce_defaults_to_linux_qwen4_asr_judge(tmp_path: Path) -> None:
     from karyu_tech_news.llm.asr_judge import DEFAULT_ASR_JUDGE_PROFILE
 
     db = tmp_path / "state.db"
@@ -2039,5 +2039,5 @@ def test_produce_defaults_to_linux_local_asr_judge(tmp_path: Path) -> None:
         build.side_effect = RuntimeError("judge constructed")
         result = runner.invoke(app, ["produce", "--db-path", str(db), "--persona", str(persona)])
     assert result.exception is build.side_effect
-    assert DEFAULT_ASR_JUDGE_PROFILE == "linux-local"
+    assert DEFAULT_ASR_JUDGE_PROFILE == "linux-qwen4"
     build.assert_called_once_with(DEFAULT_ASR_JUDGE_PROFILE)

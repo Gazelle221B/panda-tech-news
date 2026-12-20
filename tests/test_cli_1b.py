@@ -25,8 +25,8 @@ def test_draft_dry_run_lists_candidates_without_llm(tmp_path: Path) -> None:
     result = runner.invoke(app, ["draft", "--dry-run", "--db-path", str(db)])
     assert result.exit_code == 0
     assert "DRY RUN" in result.output
-    assert "editor=linux-local" in result.output
-    assert "writer=linux-local" in result.output
+    assert "editor=linux-qwen38" in result.output
+    assert "writer=linux-deepseek" in result.output
 
 
 def test_draft_without_api_key_exits_1(

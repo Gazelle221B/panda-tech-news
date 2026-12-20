@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 _AsrVerdictStatus = Literal["ok", "mismatch", "insertion"]
 
 JUDGE_TEMPERATURE = 0.0  # 決定性最優先 (edit/judge.py と同じ流儀)。
-DEFAULT_ASR_JUDGE_PROFILE = "linux-local"  # config/hal_persona.yaml の既定値と一致させる
+DEFAULT_ASR_JUDGE_PROFILE = "linux-qwen4"  # config/hal_persona.yaml の既定値と一致させる
 
 ASR_JUDGE_SYSTEM_PROMPT = (
     "あなたは日本語ニュース番組の TTS 読み上げ QA 判定器。台本の期待文と ASR (音声認識) "

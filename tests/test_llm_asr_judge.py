@@ -123,7 +123,7 @@ def test_default_asr_judge_uses_local_profile(monkeypatch: pytest.MonkeyPatch) -
     for name in ("OPENAI_API_KEY", "DEEPSEEK_API_KEY", "MIMO_API_KEY", "LINUX_LLM_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     persona = yaml.safe_load((PROJECT_ROOT / "config/hal_persona.yaml").read_text(encoding="utf-8"))
-    assert DEFAULT_ASR_JUDGE_PROFILE == "linux-local"
+    assert DEFAULT_ASR_JUDGE_PROFILE == "linux-qwen4"
     assert persona["tts"]["asr_judge_profile"] == DEFAULT_ASR_JUDGE_PROFILE
     assert build_llm_asr_judge() is not None
 
