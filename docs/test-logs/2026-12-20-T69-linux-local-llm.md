@@ -3,7 +3,7 @@
 - 日付: 2026-12-20
 - ブランチ: `agent/T69-linux-local-llm-impl`
 - 実装: Codex (`gpt-6.3-astra`, `medium`) + オーケストレーター補完
-- レビュー: Claude Opus 5.5 (`xhigh`) R1 (`CHANGES_REQUESTED`) → 修正反映済 (R2 予定)
+- レビュー: Claude Opus 5.5 (`xhigh`) R1 (`CHANGES_REQUESTED`) → R2 (`PASS_WITH_NOTES`) → 最終 polish + 実推論スモーク完了 ([レビュー記録](../review-reports/2026-12-20-T69-linux-local-llm-review.md))
 - 関連 ADR: [ADR-0009](../adr/ADR-0009-linux-local-llm-single-model.md) ([ADR-0005](../adr/ADR-0005-llm-roles-ab-test.md) を一部上書き)
 
 ## 概要
@@ -37,11 +37,16 @@
 - **L4**: URL 不正値、短い `timeout_seconds` での connect clamp、非 JSON 200、未閉鎖 `<think>`、`/v1` なし root 計算、`/running` 非 dict json、`/comfyui/queue` 500 + WARNING ログ、writer 全件障害 / 部分障害、CLI `draft` exit 1、`daily_pipeline.sh` の `draft` 失敗時スキップ、`produce` の `asr_judge_profile` 既定値配線の回帰テストを追加 (`main.py` の既定値重複参照も解消)。
 - **N1 / N3 / N4**: CLI の設定エラー案内に `LINUX_LLM_BASE_URL` を追記、`openai-luna` コメントを旧第一候補・手動切替用へ更新、`timeout_seconds` の `bool` 値を拒否。
 
-## 品質ゲート (fresh 実行, HEAD `691483b`)
+### レビュー R2 指摘対応 (最終 polish)
+- **R2-L1**: `_check_llama_swap_not_busy()` の呼び出しを `chat()` から `_post_with_retry()` のリトライループ先頭 (`try` の外) へ移動し、再送前にも ComfyUI 稼働状態を再確認するよう修正。
+- **NIT**: `test_invalid_override_is_redacted` に `ftp://host/v1` と `__cause__ is None` 検証を追加、`/comfyui/queue` 非 dict fail-open テストを追加、リトライ時の busy ガード再確認テストを追加、`ADR-0009` に「決定者」行を追記。
+- **R2-M1**: 下記「実機推論スモーク」を完了して解消。
+
+## 品質ゲート (fresh 実行, 最終 polish 後)
 
 ```text
 $ uv run pytest -q -o addopts=""
-1007 passed, 2 skipped in 8.18s (exit 0)
+1010 passed, 2 skipped in 7.91s (exit 0)
 
 $ uv run ruff check src/karyu_tech_news/llm/ src/karyu_tech_news/script/runner.py \
     tests/test_llm_profile.py tests/test_llm_client.py tests/test_llm_asr_judge.py \
@@ -63,24 +68,37 @@ $ bash -n scripts/daily_pipeline.sh && shellcheck scripts/daily_pipeline.sh
 
 $ git diff --check main...HEAD
 (exit 0, 出力なし)
-
-$ git diff main...HEAD | grep -iE '<private-host-or-ip-patterns>'
-PRIVACY_CLEAN (0 matches)
 ```
 
 補足: リポジトリ全体の Ruff (2 件: `src/karyu_tech_news/edit/prescore.py:129` UP017、`src/karyu_tech_news/main.py:47` SIM105) および全体 mypy (11 件: `tests/test_prescore.py`、`tests/test_shadow_v4_run.py`) のエラーはいずれも `main` 既存の未関係箇所であり、T69 による新規エラーは 0 件。
 
-## 実環境確認 (安全確認のみ)
+## 実環境確認
 
+### 1. `.env` 設定 & CLI dry-run
 - Mac mini・Windows 本番機の git 管理外 `.env` に `LINUX_LLM_BASE_URL` を追記済み (値はリポジトリ非記録)。
 - `uv run karyu draft --dry-run`:
   `[DRY RUN] 候補 0 件 / variant A (editor=linux-local, writer=linux-local)`
-- ComfyUI 稼働中の busy ガード実機確認 (Linux 側で ComfyUI 動画生成ジョブ 1 件が実行中だったため、`/v1/chat/completions` の直接呼び出しは行わず、`LLMClient(linux-local).chat("s", "u")` で抑止動作のみ検証):
+
+### 2. ComfyUI 稼働中の busy ガード確認
+- Linux 側で ComfyUI 動画生成ジョブ 1 件が稼働中だった際、`/v1/chat/completions` の直接呼び出しは行わず、`LLMClient(linux-local).chat("s", "u")` で抑止動作のみ検証:
   `BUSY_GUARD_OK elapsed=0.040s err=llama-swap GPU busy with 1 ComfyUI job(s); skipping request (profile=linux-local)`
   呼び出し前後で実行中 ComfyUI ジョブが中断されず継続していることを確認。
 
-## 未検証項目
+### 3. 実推論スモーク (`deepseek-v4.1-flash-abliterated`, ComfyUI 空き時間, R2-M1 解消)
+本番 DB (`data/state.db`)・Discord 投稿には触れず、一時 SQLite DB と直接呼び出しで全 3 ロール + CLI `draft` を確認。実行中は別クライアントとのモデル入替が何度か挟まったが、`timeout_seconds: 240` の範囲内で全件正常完了 (推論自体は 15s / ~40.5 tok/s)。
 
-- **実機推論スモーク未実施**: 確認時点で Linux GPU が ComfyUI の動画生成ジョブで使用中だったため、`deepseek-v4.1-flash-abliterated` に対する実推論 (editor の JSON 安定性、writer の日本語品質と `reasoning_effort: "none"` の効き、`LLMAsrJudge` の数字誤読検出) は未検証。GPU 空き時間に確認推奨。
-- **Windows 実機での `daily_pipeline.sh` / `git pull` 後稼働**: マージ後に `git pull` し、次回平日 06:30 JST の実行ログで確認予定。
+- **Editor (`judge_topics`, 3 候補)**: `elapsed=56.73s` (モデルロード込み)、`judged=3/3` (`item=1 score=88 tone=constructive`, `item=2 score=72 tone=neutral`, `item=3 score=64 tone=constructive`)。
+- **Writer (`generate_with_fallback`, 1 トピック)**: `elapsed=91.41s` (モデル再ロード込み)、`method=llm`、`attempts=1`、`chars=266`、`has_think=False`、`violations_first=[]` (`[[Hugging Face|ハギングフェイス]]` ルビ注釈も生成)。
+- **ASR Judge (`build_llm_asr_judge("linux-local")`)**:
+  - 数字誤読 `("2027年。", "2017年")` → `mismatch` (`91.29s`, モデル再ロード込み)
+  - 同音異字 `("実需を測る。", "実需を図る")` → `ok` (`64.94s`, モデル再ロード込み)
+- **End-to-End CLI `uv run karyu draft --db-path <tmp-db>` (`--post` なし)**:
+  `cli_rc=0`、`elapsed=92.57s`
+  `Draft #1 生成完了: 候補 3 → 採用 3 本 (生成方法: llm=3, dropped=0, editor JSON 安定: yes)`
+  全 3 本が 1 回目で検証通過 (テンプレート落ち 0、`<think>` 混入 0)。
+
+## 残課題・未検証項目
+
+- **Windows 本番機での `git pull` 後稼働確認**: PR マージ後に Windows 側で `git pull` し、次回平日 06:30 JST の実行ログで確認予定。
+- **Linux GPU 共有時のモデル入替コスト**: 平日 06:30 頃に別クライアントが別モデルや ComfyUI を使っている場合、ロード待ち (~50-90s) または ComfyUI busy ガードによる `draft` スキップが起きる。
 - **有料クラウド API への自動フォールバック**: コスト判断を伴うため未実装 ([ADR-0009](../adr/ADR-0009-linux-local-llm-single-model.md))。

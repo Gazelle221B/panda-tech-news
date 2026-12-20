@@ -517,12 +517,15 @@ def test_gpu_check_allows_post(state: str, checks: int) -> None:
     post.assert_called_once()
 
 
-@pytest.mark.parametrize("url", ["http://host:notaport/v1", "http://[::1/v1", "http:///v1"])
+@pytest.mark.parametrize(
+    "url", ["http://host:notaport/v1", "http://[::1/v1", "http:///v1", "ftp://host/v1"]
+)
 def test_invalid_override_is_redacted(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TEST_LLM_BASE_URL", url)
     with pytest.raises(LLMError, match="TEST_LLM_BASE_URL") as exc:
         resolve_base_url(_profile(base_url_env="TEST_LLM_BASE_URL"))
     assert url not in str(exc.value)
+    assert exc.value.__cause__ is None
 
 
 def test_short_read_timeout_also_limits_connect() -> None:
@@ -573,3 +576,35 @@ def test_queue_server_failure_warns_and_allows_post(caplog: pytest.LogCaptureFix
         == "llama-swap busy check failed (fail-open, profile=deepseek): HTTPStatusError"
         for record in caplog.records
     )
+
+
+def test_retry_rechecks_busy_gpu_before_second_post() -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": client.profile.model}]}),
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            _mock_resp({"queue_running": [["job"]], "queue_pending": []}),
+        ]
+        post.side_effect = httpx.ConnectError("reset")
+        with pytest.raises(LLMError, match="GPU busy with 1"):
+            client.chat("s", "u")
+    assert post.call_count == 1
+    assert get.call_count == 3
+
+
+def test_queue_non_object_fails_open() -> None:
+    client = LLMClient(_profile(api_key_env="", check_llama_swap_busy=True))
+    with patch("httpx.get") as get, patch("httpx.post") as post:
+        get.side_effect = [
+            _mock_resp({"running": [{"model": "comfyui_auto"}]}),
+            httpx.Response(
+                200,
+                json=[],
+                request=httpx.Request("GET", "https://api.example.com/comfyui/queue"),
+            ),
+        ]
+        post.return_value = _mock_resp(_chat_response_json())
+        client.chat("s", "u")
+    assert get.call_count == 2
+    post.assert_called_once()

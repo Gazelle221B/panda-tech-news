@@ -2,6 +2,7 @@
 
 - 日付: 2026-12-20
 - ステータス: Accepted
+- 決定者: プロダクトオーナー指示 (2026-12-20)
 - 関連: [ADR-0005](./ADR-0005-llm-roles-ab-test.md) を一部上書き、[LLM プロファイル](../../config/llm_profiles.yaml)、T69
 
 ## 背景

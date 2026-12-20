@@ -178,8 +178,6 @@ class LLMClient:
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
 
-        if self.profile.check_llama_swap_busy:
-            self._check_llama_swap_not_busy()
         url = f"{self._base_url}/chat/completions"
         data = self._post_with_retry(url, body, headers)
         return self._parse_response(data)
@@ -196,6 +194,8 @@ class LLMClient:
         timeout = httpx.Timeout(read_timeout, connect=min(CONNECT_TIMEOUT_SECONDS, read_timeout))
         last_exc: Exception | None = None
         for attempt in range(MAX_RETRIES + 1):
+            if self.profile.check_llama_swap_busy:
+                self._check_llama_swap_not_busy()
             try:
                 resp = httpx.post(url, json=body, headers=headers, timeout=timeout)
                 resp.raise_for_status()
