@@ -434,3 +434,20 @@ def test_previous_script_is_not_aired_when_no_draft_was_made(tmp_path: Path) -> 
     assert "karyu_tech_news produce" not in log
     assert "karyu_tech_news publish" not in log
     assert "本日の配信はありません" in log
+
+
+def test_no_draft_notice_reaches_discord_as_custom_message(tmp_path: Path) -> None:
+    """専用の文面が第4引数 (Discord 本文) で渡り、汎用の失敗通知にならない (Issue #114)."""
+    fake_uv = tmp_path / "uv"
+    args_out = tmp_path / "notify_args.txt"
+    _write_fake_uv_capturing_notify_args(fake_uv, args_out=args_out)
+    success = '*"karyu_tech_news draft --variant A --post"*) exit 0 ;;'
+    stub = fake_uv.read_text(encoding="utf-8")
+    assert success in stub
+    fake_uv.write_text(stub.replace(success, success.replace("exit 0", "exit 3")), encoding="utf-8")
+    result = _run_daily_pipeline(tmp_path, fake_uv, publish_youtube=None, **_SAFE_RESOURCE_KWARGS)
+    assert result.returncode == 3
+    label, rc, log_path, message = _parse_notify_args(args_out)
+    assert (label, rc) == ("draft", "3")
+    assert "本日の配信はありません" in message
+    assert log_path in message
