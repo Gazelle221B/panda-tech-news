@@ -18,12 +18,9 @@
 
 ## 2. 現在のフェーズ (随時更新は `docs/PROJECT_STATE.md`)
 
-- **Sprint 1A 完全終了** — T1〜T11 全チケット完了 (3日連続稼働 06-02〜04、Discord HTTP 204、main マージ済み)。
-- **Sprint 1B 完全終了 (マージ済み)** — T12〜T22 完了 (PR #10/#11/#12)。実 LLM API (MiMo editor + DeepSeek writer) で variant A 本番配信中。T22 発見の 2 defects (writer 300字超過 / canonical URL 横断 dedup) は修正済み。
-- **Sprint 2 (音声化) ほぼ完了** — TTS 抽象化 (T23) / 構造化台本・読み仮名・絵文字・文単位合成 (T25-T28) / 実音声 Kokoro+Irodori アダプタ (T24) / ラウドネス -16LUFS・mp3 完パケ (T30) / BGM mixer 素材非依存 (T29) / produce 完パケ+`audio_versions` 永続化+Discord mp3 配信 (T31) を実装。実 produce で完パケ mp3 生成を実証 (draft→503〜643s/-16.3LUFS)。**残: T32 話速調整 (実音声の聴感判断 = 人間) / BGM 素材ライセンス / variant 既定確定**。
-- **2026-06-21 ミスマージ解消確認**: T29/T31 (旧 PR #18) は新 PR #19 (`main` ベースで再ランディング) が人間マージ済み。`gh` の表示のみに頼らず `origin/main` の生ログで squash コミット (#19) の到達を直接検証済み。fresh 全ゲート再検証 (pytest 365 / ruff / mypy strict 68 files) 緑。旧土台ブランチ `agent/T30-impl` (remote) は内容の main 到達確認後に削除済み。詳細は [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) 改訂履歴。
-- **2026-06-24〜26 — T33/T34/T35 main 到達、T36 音声品質ハードニング (PR #23) マージ済 2026-06-26**: `collect→draft→produce→Discord` の日次自動配信、Irodori **600M VoiceDesign + caption**、launchd PATH 修正、中国語原題の発話退避、produce fail-fast、3 秒無音検出、clip/LUFS gate、daily pipeline 失敗通知まで反映済み。日次自動配信 launchd は 3 日限定運用後に撤去済み (2026-06-27) — **現在は手動実行のみ**、恒常再導入は人間判断待ち。続く T37 (workflow docs 統合, agentic-workflow-research-2026 反映) は [PR #24](https://github.com/Gazelle221B/panda-tech-news/pull/24) で 2026-06-29 マージ済み。**残: T32 人間試聴、日次配信の恒久運用判断、BGM 素材ライセンス、variant 既定確定**。
-- **2026-07-12 — Sprint 3 (配信) main 到達 (T38〜T41, [PR #25](https://github.com/Gazelle221B/panda-tech-news/pull/25) マージ済み) — ロードマップ全スプリントのコード完成**: `publish` (mp3→showwaves 波形動画 mp4→YouTube **限定公開** アップロード→`video_versions` 永続化→Discord 朝確認) / `approve` (人間確認後の public 化) / `youtube-auth` (初回 OAuth)。AI 開示 (FR-121) はコードで強制、新規依存ゼロ ([ADR-0007](docs/adr/ADR-0007-youtube-httpx-cli-approval.md))。人間 Go はプロダクトオーナー指示 (2026-07-12) を追認 Go として PR #25 コメントに記録済み。独立レビュー 3 ラウンド + Antigravity QA PASS (証跡: docs/review-reports/ / docs/qa-reports/ の 2026-07-12 ログ)。**残る人間タスク・判断は全件 GitHub Issue 化済み (#34〜#42, `human-decision` ラベル)**。筆頭は [#35 YouTube OAuth セットアップ + 実アップロード smoke](https://github.com/Gazelle221B/panda-tech-news/issues/35)。
+- **全スプリント (1A 収集 / 1B LLM 台本 / 2 音声 / 3 配信) のコードが main 到達済み。** 平日 06:30 に Windows 機のタスクスケジューラが `scripts/daily_pipeline.sh` を実行し、収集 → 台本 → 音声 → Discord → YouTube 限定公開まで無人で配信する。公開 (public) は人間の `approve` だけ。
+- **2026-12-21 から外部の AI API を使わない。** LLM 3 ロール (ADR-0009) と、音声合成 Irodori v5・文字起こし Cohere Transcribe 2.0 (ADR-0010) を Linux 機で動かす。音声サービスが止まった日は Windows 機の v3 と Whisper を使い、Linux 機ごと止まった日は配信しない。12/21 の初回本番は 8 分 26 秒で成功した。
+- 日々の進捗と判断の記録は [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md)、人間の判断待ちは `human-decision` ラベルの GitHub Issue。
 
 ## 3. 絶対 NG (禁止事項) — 最優先
 
@@ -68,29 +65,28 @@ uv sync                                            # 依存解決 + Python 3.11+
 cp .env.example .env                               # DISCORD_WEBHOOK_URL を埋める
 docker compose up -d rsshub                         # RSSHub セルフホスト (Tier3 掘金用)
 
-# CLI (Sprint 1A + 1B コマンド実装済み)
-uv run python -m karyu_tech_news --help
-uv run python -m karyu_tech_news version
+uv run python -m karyu_tech_news --help             # CLI (`uv run karyu <cmd>` でも可)
 uv run python -m karyu_tech_news info               # 環境設定確認 (秘密値は set/not set のみ)
 uv run python -m karyu_tech_news validate-sources   # config/sources.yaml をスキーマ検証
 uv run python -m karyu_tech_news init-db            # SQLite 初期化 (冪等)
 uv run python -m karyu_tech_news collect [--source <id>] [--post] [--dry-run]  # 収集→保存(→Discord)
-uv run python -m karyu_tech_news draft [--variant A] [--post] [--dry-run]      # 候補→LLM台本→(Discord)。実APIはT13後
+uv run python -m karyu_tech_news draft [--variant A] [--post] [--dry-run]      # 候補→LLM台本→(Discord)。台本なしは終了コード 3
+uv run python -m karyu_tech_news produce [--engine irodori-tts-v5] [--post]     # 台本→音声 mp3→(Discord)
 uv run python -m karyu_tech_news evaluate           # A/B/C 検証の定量サマリー (ADR-0005)
 uv run python -m karyu_tech_news publish [--dry-run] [--post]  # mp3→波形動画→YouTube 限定公開 (Sprint 3)
 uv run python -m karyu_tech_news approve            # 朝確認 ✅ → public 化 (人間のみ)
 uv run python -m karyu_tech_news youtube-auth       # 初回 OAuth (refresh token 取得)
-# または: uv run karyu collect --post
 
 # 品質ゲート (PR 前に必ず通す)
-uv run pytest                                       # ユニットテスト (538 pass, 2026-07-12実測。最新値は docs/PROJECT_STATE.md 参照)
+uv run pytest                                       # ユニットテスト (912 pass, 2026-12-21実測。最新値は docs/PROJECT_STATE.md 参照)
 uv run ruff check .                                 # Lint
-uv run mypy src tests                               # 型 (strict, 82 files, 2026-07-12実測)
+uv run mypy src tests                               # 型 (strict, 98 files, 2026-12-21実測)
 
-# 日次運用: RSSHub 起動 → 収集 → LLM 台本生成 (いずれも Discord 投稿込み)
+# 日次運用 (本番は scripts/daily_pipeline.sh が実行する。手動で回すときは && を外さない:
+# 候補がない日の draft は終了コード 3 で終わり、続けて produce すると前回の台本を配信する)
 docker compose up -d rsshub
 uv run python -m karyu_tech_news collect --post
-uv run python -m karyu_tech_news draft --variant A --post
+uv run python -m karyu_tech_news draft --variant A --post && uv run python -m karyu_tech_news produce --post
 ```
 
 ## 5. アーキテクチャ方針 (Sprint 1A)
@@ -138,7 +134,7 @@ panda-tech-news/
 │   ├── architect.md  implement.md  review.md  qa.md
 ├── config/
 │   ├── sources.yaml         # ソース定義 (11本, enabled 9)
-│   ├── llm_profiles.yaml    # MiMo / DeepSeek / Ollama (Sprint 1B 起動)
+│   ├── llm_profiles.yaml    # Linux 機のローカル 3 モデル (既定) + 手動切替用のクラウド
 │   ├── hal_persona.yaml     # HAL 機械可読人格
 │   └── show_format.yaml     # 番組構成テンプレ
 ├── src/karyu_tech_news/     # 実装本体 (src-layout)
@@ -149,7 +145,7 @@ panda-tech-news/
 │   ├── llm/      (T12 で追加: profile / client)
 │   ├── edit/     (T14-T16, T20 で追加: prescore / judge / select / arc / abtest)
 │   └── script/   (T17-T18, T21 で追加: generate / fallback / runner)
-├── tests/                   # pytest (538 pass, 2026-07-12実測。最新値は docs/PROJECT_STATE.md 参照)
+├── tests/                   # pytest (912 pass, 2026-12-21実測。最新値は docs/PROJECT_STATE.md 参照)
 ├── scripts/                 # spike_curl_check.sh など検証スクリプト
 ├── data/                    # state.db 等 (.gitkeep 以外 git 管理外)
 └── assets/                  # bgm / jingles / voice_reference (素材本体は git 管理外)

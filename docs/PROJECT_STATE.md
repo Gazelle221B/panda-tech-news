@@ -1,11 +1,21 @@
 # プロジェクト状態
 
-> 最終更新: 2026-08-02 / 更新者: Claude Code (日次運用再開 + フルスタック刷新の完了記録)
+> 最終更新: 2026-12-21 / 更新者: Claude Code (LLM と音声を Linux 機へ移行、初回本番の結果)
 > 本ファイルはプロジェクト全体の状態を永続化する。**Antigravity の内部記憶ではなくここを真の記憶とする** (WORKFLOW §13)。
 > **運用変更 (2026-07-11, ADR-0008)**: impl ブランチでは本ファイルを編集しない。チケットの進捗・証跡はチケットログファイル (`docs/test-logs/` / `docs/review-reports/` / `docs/qa-reports/`) と PR 本文に記録し、本ファイルの更新はマージ後に main から切る docs ブランチでオーケストレーターがまとめて行う。人間判断待ちの緊急追記は単独の docs PR で行ってよい。
 
 ## 現在のフェーズ
 
+- **2026-12-21 更新 (Claude Code) — LLM と音声処理を Linux 機へ移行し、初回本番が成功**: 外部の AI API をやめ、すべて Linux 機で動かす。
+  - **LLM** ([PR #112](https://github.com/Gazelle221B/panda-tech-news/pull/112), ADR-0009): 選定 `huihui-qwen38-flash-next`、執筆 `deepseek-v4.1-flash-abliterated`、ASR の曖昧判定 `qwen4-35b-a3b-unbound`。llama-swap 経由。
+  - **音声** ([PR #113](https://github.com/Gazelle221B/panda-tech-news/pull/113), ADR-0010): 合成は Irodori-TTS v5-Small (40 ステップ、`irodori-cpu`)、文字起こしは Cohere Transcribe 2.0。どちらも CPU で動き、systemd のユーザーサービス (`panda-tts` / `panda-asr`) として常駐する。音声サービスが止まった日は Windows 機の v3 と Whisper を使う。
+  - **Linux 機ごと止まった日は配信しない** (オーナー決定)。有料 API への自動切り替えは入れない。
+  - そのほか、台本を作れない日に前回の台本を配信しない (PR #116)、かぎ括弧内の日本語を「この話題」に置き換えない (PR #117)、v4 検証コードの削除 (PR #118、Windows の `karyu-shadow-v4` は登録解除)、ruff と mypy のエラー解消 (PR #119)。
+  - **結果**: 平日 06:30 の本番 (12/21) は 8 分 26 秒で YouTube 限定公開まで成功した (draft #104、5 本、264.6 秒、-16.3 LUFS、TTS は irodori-tts-v5)。12 月は、それまで 14 回中 6 回、ASR ゲートで音声を出せなかった。
+  - **既知の制約**: Windows 機の Docker Desktop が止まっており、RSSHub 経由の 3 ソースが 12 月は毎回失敗している (6/10)。対応は検討中。
+  - Mac mini の旧 launchd ジョブ (`com.karyu.daily-pipeline`) は停止し、plist を `~/Library/LaunchAgents.disabled/` へ移した。本番は Windows 機のタスクスケジューラだけ。
+  - 品質ゲート: pytest **912 passed, 2 skipped** / ruff 0 / mypy strict 0 (98 files)。
+  - 次: [#103](https://github.com/Gazelle221B/panda-tech-news/issues/103) (`main.py` の分割) は、平日 3 回続けて完走してから着手する。
 - **2026-08-02 更新 (Claude Code) — Windows 機で日次運用再開 (プロダクトオーナー指示「とりあえずこれで日次運用再開しよ」)**: タスクスケジューラに `karyu-daily-pipeline` を登録 (平日 06:30 JST、WakeToRun / StartWhenAvailable / 実行上限2h、ランナー `scripts/daily_pipeline_task.cmd` = PR #84)。次回実行 2026-08-03 (月) 06:30。構成 = 本日刷新のフルスタック: 日付入りイントロ (T63) / writer deepseek-v4-flash + reasoning 無効 (T65) / editor gpt-5.6-luna 無料枠 (T64) / 二層読み辞書+ルビ (T56/T59) / 薄記事の本文フェッチ (T61) と選定減点+テンプレ枠ドロップ (T60) / Miyu 参照声 + SFX (T62) + MiniMax BGM / 2段 ASR ゲート (T58/T66、曖昧域は Luna 判定) / YouTube 配信開通 (Issue #35、公開は `approve` の人間操作) / 背景は案B仮採用 (PR #83)。RSSHub は Docker (`karyu-rsshub`, unless-stopped) で 10/10 ソース化。フル配信テスト (Discord 3点 + YouTube unlisted zgXxCpl04F4) 成功済み。既知の制約: 06:30 に PC が電源オフだと当日分はスキップ (スリープからは WakeToRun で復帰)、Docker Desktop 停止時は collect が 7/10 に fail-open。
 - **2026-08-01 更新 (Claude Code) — HAL 声刷新+読み正規化の恒久化 (T56/T57/T58 main 到達) と自律進行モードへの移行**: プロダクトオーナー指示「ガバナンスもう古いから自律的にすすめていいよ。成果物で判断するから」(2026-08-01) により、以後は人間 Go / レビュー承認待ちで作業を止めない自律進行運用へ移行 (品質ゲート全緑は引き続き必須)。**T56** ([PR #55](https://github.com/Gazelle221B/panda-tech-news/pull/55)): writer LLM の `[[表記|カナ読み]]` インラインルビ → `data/reading_dict.auto.yaml` 自動キャッシュ → produce 二層マージ (手動辞書優先) で読み辞書の手動追記を廃止。レビューで script→tts の逆向き依存を検出し ruby.py を script 層へ移動 (architecture.md §1)。**T57** ([PR #56](https://github.com/Gazelle221B/panda-tech-news/pull/56)): 残存 ASCII 略語 (全大文字2-5字) の一字カナ綴りフォールバック + `HAL: ハル` シード — 生 ASCII が TTS に到達するルートを封鎖。**T58** ([PR #57](https://github.com/Gazelle221B/panda-tech-news/pull/57)): 文単位 ASR 品質ゲート (幻話検出→当該文のみ再合成→fail-open 合流、`tts.asr_gate` opt-in、extra `qa-asr`)。実機実証: 実 draft #1 25文で誤検出ゼロ (Windows RTX 4070 Ti 機、証跡は PR #57 本文)。**HAL 声切替**: 候補5話者11参照の聴き比べ+ローカル Whisper ASR 検証+実エピソード dry-run 2 ラウンドを経てプロダクトオーナーが miyu 参照 (narration_clean) を選定 → Windows server (`~/tools/Irodori-TTS-Server`) の `voices/hal.wav` を miyu 参照へ据え替え (旧 VoiceDesign 合成声は `voices_backup/hal_voicedesign_seed42_20260801.wav` に保全、サーバ再起動・smoke 済み)。本コミットで `tts.caption` を無効化 (参照音声と競合し声質混入・抑揚乱れを実測) し `tts.asr_gate: true` を本番既定に — 実行環境は `uv sync --extra qa-asr` が必要。補足: Cursor 由来の未コミット docs 編集 15 ファイルは `wip/cursor-voice-policy-doc-edits` へ退避済み (§9.6 法務文言の削除を含むためマージ判断は人間に留保)。
 - **2026-07-12 更新 (Claude Code) — Sprint 3 (T38-T41) main 到達・ロードマップ最終スプリントのコード完成 ([PR #25](https://github.com/Gazelle221B/panda-tech-news/pull/25) マージ、merge commit `703b0ae` を origin/main 生ログで検証済み)**: `publish` (mp3 → showwaves 波形動画 mp4 → YouTube 限定公開 → `video_versions` 永続化 → Discord 朝確認) / `approve` (人間確認後の public 化) / `youtube-auth` が main へ。**人間 Go**: プロダクトオーナーの「完成させてください。自律的に許可するので」(2026-07-12) を Sprint 3 追認 Go + §3.1 例外の明示的マージ許可として PR #25 コメントに記録 (07-09 起票の【要確認】は解消)。マージ前に origin/main (T44〜T49) を追随し、ADR-0008 に従い PROJECT_STATE/TEST_LOG のブランチ側追記をチケットログ (`docs/test-logs/2026-07-06-T38-sprint3.md`) へ移設。独立レビュー 3 ラウンド (Codex gpt-5.6-terra R1: High1+Medium3+Low1 → 修正 `8e22ae2`、R2: 境界 Medium3 → 修正 `cb5c2f7`、R3 は Codex 利用上限のため GrokBuild grok-4.5 へフォールバックし **PASS**) + Antigravity QA **PASS** (証跡: `docs/review-reports/2026-07-12-T38-sprint3-review.md` / `docs/qa-reports/2026-07-12-T38-sprint3-qa.md`)。主な後追い修正: upload Location の origin+port 検証、例外メッセージの token redaction、resumable upload の再開・リトライ (FR-013 整合)、T41 daily_pipeline 契約テスト 3 件。最終ゲート: pytest **538 passed, 1 skipped** / ruff clean / mypy strict clean (**82 files**) / uv lock / shellcheck / git diff --check 全緑。**残る人間タスク・判断は全件 GitHub Issue 化済み (#34〜#42、「人間判断待ちの事項」参照)**。副次確認: T44 恒常日次配信スケジューラ (平日 Weekday launchd) が導入・稼働中であることを実機確認 (`launchctl list` に登録・直近 exit 0) — 正式決定の記録は [#40](https://github.com/Gazelle221B/panda-tech-news/issues/40)。
@@ -113,7 +123,7 @@
 | `https://www.jiqizhixin.com/rss` がデータサービスへリダイレクト | `enabled: false` で保持、代替に量子位 |
 | `https://www.pingwest.com/feed` が404 | 初期10本から除外、虎嗅で代替 |
 | GitHub Atom URL のローカル feedparser 動作 | 未検証 |
-| RSSHub セルフホスト Docker Desktop での起動性 | 未検証 |
+| RSSHub セルフホスト Docker Desktop での起動性 | Windows 機で Docker Desktop が起動しておらず、12 月は 3 ソースが毎回失敗 (2026-12-21 確認) |
 | Hugging Face Daily Papers の公式 RSS 不在 | 初期スコープ外、1B以降 |
 
 ## Codex レビューの直近結果
@@ -157,7 +167,7 @@
 - ~~[#34 T32: 実音声の人間試聴](https://github.com/Gazelle221B/panda-tech-news/issues/34)~~ — **解決 (2026-07-12)**: 人間試聴 OK「最後に Discord に配信したやつは結構良かった」→ T32 完了
 - [#35 YouTube OAuth セットアップ + 実アップロード smoke](https://github.com/Gazelle221B/panda-tech-news/issues/35) — Sprint 3 運用開始ゲート (要アカウント操作)
 - [#36 BGM/ジングル素材の採用とライセンス確認](https://github.com/Gazelle221B/panda-tech-news/issues/36) — 決定 (2026-07-12): コード生成音楽 (algorave/ライブコーディング風) で当面代用 → 実装 T52
-- [#37 A/B/C 既定 variant の正式確定](https://github.com/Gazelle221B/panda-tech-news/issues/37) — A/B/C の定義・実測・推奨 (A) を Issue に提示済み、選定回答待ち
+- ~~[#37 A/B/C 既定 variant の正式確定](https://github.com/Gazelle221B/panda-tech-news/issues/37)~~ — **解決 (2026-12-21)**: A で確定。オーナーの委任による Claude Fable 5.2 の代理判断
 - [#38 Game/Subculture 予備ソースの採否](https://github.com/Gazelle221B/panda-tech-news/issues/38) — 決定 (2026-07-12): 「追加して」→ 実装 T51
 - [#39 挨拶フレーズの選定 (要試聴)](https://github.com/Gazelle221B/panda-tech-news/issues/39) — 3 案の全文を Issue に提示済み、選定回答待ち
 - ~~[#40 日次配信の恒久運用の正式決定記録](https://github.com/Gazelle221B/panda-tech-news/issues/40)~~ — **解決 (2026-07-12)**: 「継続で」→ T44 平日 launchd の恒久運用を正式決定
@@ -294,3 +304,8 @@ meeting.md / meeting2.md / tik-choco コードdump の全読に基づき作成:
 | 2026-07-12 | 人間 | **「完成させてください。自律的に許可するので」** — Sprint 3 追認 Go + §3.1 例外の明示的マージ許可 + 自律運用許可。追って「残りの私の判断が必要なものがあれば Issue へ上げといて全部」— 人間判断待ちの Issue 移行を指示 |
 | 2026-07-12 | Claude Code | **Sprint 3 (T38-T41) を main へマージ (PR #25、merge commit `703b0ae` を生ログ検証)**。main 追随 (T44〜T49) + ADR-0008 適合 (PROJECT_STATE/TEST_LOG 追記をチケットログへ移設)。独立レビュー 3 ラウンド (Codex R1 High1+Medium3+Low1 → `8e22ae2`、R2 Medium3 → `cb5c2f7`、R3 GrokBuild PASS ※Codex 利用上限フォールバック) + Antigravity QA PASS。最終ゲート pytest **538 passed, 1 skipped** / ruff / mypy strict 82 files / lock / shellcheck 全緑。人間判断待ち 8 件 + バグ 1 件を Issues #34〜#42 へ移行、`human-decision` ラベル新設。T44 スケジューラ稼働中を実機確認 (#40 で正式決定待ち) |
 | 2026-07-12 | 人間 → Claude Code | **Issue 判断 8 件を受領・記録** (#34 T32 試聴 OK → 完了 / #36 コード生成 BGM 代用 → T52 / #37・#39 は判断材料を Issue に提示し回答待ち / #38 IndieNova 追加 → T51 / #40 日次恒久運用「継続で」正式決定 / #41 gemini CLI 廃止・agy 一本化 (RUNBOOK 同期) / #42 修正指示 → T50)。#35 (YouTube OAuth) のみ人間作業待ちで残存 |
+| 2026-12-20 | 人間 | 「今 API でやってることをすべて Linux 機のローカルモデルにして」「ロールごとに違うモデル使って」 |
+| 2026-12-20 | Claude Code / Antigravity | T69: LLM 3 ロールを Linux 機のローカル 3 モデルへ ([PR #112](https://github.com/Gazelle221B/panda-tech-news/pull/112))。Codex 実装、Opus 5.5 レビュー 3 回 |
+| 2026-12-21 | 人間 | Mac mini の重複ジョブ停止、Irodori v5 高品質版の採用、PR #112 / #113 のマージ、v4 検証ジョブの停止、Linux 機が止まった日のスキップを指示。「残タスクを処理し、判断が必要な場合は Fable に聞いて自律的に進めて」 |
+| 2026-12-21 | Claude Code | T70 ([PR #113](https://github.com/Gazelle221B/panda-tech-news/pull/113)): Irodori v5 と Cohere Transcribe を Linux 機で動かす。T71 ([#116](https://github.com/Gazelle221B/panda-tech-news/pull/116)) / T72 ([#117](https://github.com/Gazelle221B/panda-tech-news/pull/117)) / T73 ([#118](https://github.com/Gazelle221B/panda-tech-news/pull/118)) / T74 ([#119](https://github.com/Gazelle221B/panda-tech-news/pull/119))、[#111](https://github.com/Gazelle221B/panda-tech-news/pull/111)。レビューはすべて GPT-6.3 Astra。#37 / #103 / v4 削除 / #111 の方針は Fable 5.2 が決めた |
+| 2026-12-21 | Claude Code | 新しい構成で初の本番: 平日 06:30 の本番 (12/21) は 8 分 26 秒で YouTube 限定公開まで成功した (draft #104、5 本、264.6 秒、-16.3 LUFS、TTS は irodori-tts-v5) |

@@ -10,9 +10,9 @@
 
 ## ステータス
 
-- フェーズ: **Sprint 3 (配信) main 到達 (2026-07-12, PR #25 マージ) — ロードマップ全スプリント (1A/1B/2/3) のコード完成**。v0.5 経路 (mp3 → 波形動画 mp4 → YouTube 限定公開 → 朝確認 → approve 公開) 実装済み。実アップロード smoke は YouTube OAuth セットアップ ([#35](https://github.com/Gazelle221B/panda-tech-news/issues/35)) 待ち。
-- 品質: pytest **538 passed** / ruff / mypy strict (82 files) / shellcheck 緑 (2026-07-12 実測)。新規依存ゼロ (httpx + ffmpeg のみ, [ADR-0007](docs/adr/ADR-0007-youtube-httpx-cli-approval.md))。独立レビュー 3 ラウンド + QA PASS。
-- 次アクション: **人間判断・作業は全件 Issue 化済み ([`human-decision` ラベル](https://github.com/Gazelle221B/panda-tech-news/issues?q=is%3Aissue+is%3Aopen+label%3Ahuman-decision) #34〜#41 + バグ #42)**。筆頭は [#35 YouTube OAuth セットアップ](https://github.com/Gazelle221B/panda-tech-news/issues/35) と [#34 T32 人間試聴](https://github.com/Gazelle221B/panda-tech-news/issues/34) ([docs/PROJECT_STATE.md](docs/PROJECT_STATE.md))
+- フェーズ: **全スプリントのコード完成。平日 06:30 に無人で配信中** (収集 → 台本 → 音声 → Discord → YouTube 限定公開)。2026-12-21 から、LLM と音声処理を自宅の Linux 機で動かし、外部の AI API は使わない ([ADR-0009](docs/adr/ADR-0009-linux-local-llm-multi-model.md) / [ADR-0010](docs/adr/ADR-0010-linux-cpu-tts-asr.md))。
+- 品質: pytest **912 passed** / ruff / mypy strict (98 files) 緑 (2026-12-21 実測)。
+- 最新の状態: [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md)。人間の判断待ちは [`human-decision` ラベル](https://github.com/Gazelle221B/panda-tech-news/issues?q=is%3Aissue+is%3Aopen+label%3Ahuman-decision) の Issue。
 
 ## ドキュメント地図
 
@@ -54,7 +54,7 @@
 
 ## 現在のスコープ要旨
 
-**「収集 → LLM 編集判定 → 3-5 本選定 → Markdown 台本生成 → Irodori 600M VoiceDesign + caption による mp3 完パケ → Discord 投稿 → 波形動画 mp4 → YouTube 限定公開 → 朝確認 → approve 公開」** までコード実装済み (v0.5 経路)。variant A で運用中、音声品質の最終判断は T32 の人間試聴、実 YouTube アップロード smoke は OAuth セットアップ (人間) が残る。
+**「収集 → LLM 編集判定 → 3-5 本選定 → Markdown 台本生成 → Irodori-TTS v5 による mp3 完パケ → Discord 投稿 → 波形動画 mp4 → YouTube 限定公開 → 朝確認 → approve 公開」** までコード実装済み (v0.5 経路)。variant A で運用中。
 
 ### Quick start (現時点で動くもの)
 
