@@ -220,8 +220,10 @@ $S/history.sh karyu                    # 全履歴 (既読/未読問わず閲覧
 cd "$(git rev-parse --show-toplevel)"        # リポジトリルートへ移動 (環境非依存)
 docker compose up -d rsshub                   # 掘金など RSSHub 経由ソース用 (unhealthy 表示でも実応答 200 なら可)
 uv run python -m karyu_tech_news collect --post          # 収集 → SQLite → Discord サマリー
-uv run python -m karyu_tech_news draft --variant A --post # LLM 編集判定 → 3-5 本選定 → 台本 → Discord 台本投稿
-uv run python -m karyu_tech_news produce --engine irodori-tts-v3 --post # 音声完パケ → Discord mp3 (人間Go済みの場合のみ。品質ゲート失敗は非0)
+# LLM 編集判定 → 3-5 本選定 → 台本 → Discord 台本投稿。続けて音声完パケ → Discord mp3 (人間Go済みの場合のみ。品質ゲート失敗は非0)
+# && を外さない: 候補がない日の draft は終了コード 3 で終わる。そのまま produce を実行すると前回の台本を配信する (Issue #114)
+uv run python -m karyu_tech_news draft --variant A --post \
+  && uv run python -m karyu_tech_news produce --post
 # 任意: 配信後の観察・比較用。日次配信ループの成否判定には含めない。
 uv run python -m karyu_tech_news evaluate                 # A/B/C 定量サマリー
 ```

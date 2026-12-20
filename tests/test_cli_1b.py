@@ -8,7 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from karyu_tech_news.llm.client import LLMError
-from karyu_tech_news.main import app
+from karyu_tech_news.main import EXIT_NO_DRAFT, app
 
 runner = CliRunner()
 
@@ -73,3 +73,11 @@ def test_draft_exits_1_when_all_writer_calls_fail(tmp_path: Path) -> None:
         result = runner.invoke(app, ["draft", "--db-path", str(tmp_path / "state.db")])
     assert result.exit_code == 1
     assert f"ERROR: {error}" in result.stderr
+
+
+def test_draft_signals_when_no_script_was_made(tmp_path: Path) -> None:
+    """候補がない日を成功 (0) や障害 (1) と区別して伝える (Issue #114)."""
+    with patch("karyu_tech_news.script.runner.run_draft", return_value=None):
+        result = runner.invoke(app, ["draft", "--db-path", str(tmp_path / "state.db")])
+    assert result.exit_code == EXIT_NO_DRAFT == 3
+    assert "候補がない" in result.output
