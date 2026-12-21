@@ -23,6 +23,11 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from karyu_tech_news.edit.gate import (
+    corroboration_counts_by_hash,
+    corroboration_of,
+    passes_editorial_gate,
+)
 from karyu_tech_news.store.schema import EpisodeDraft, Item, Source, TopicCandidate
 
 logger = logging.getLogger(__name__)
@@ -147,7 +152,8 @@ def extract_candidates(
     """直近 lookback 時間に取得した items を事前スコア順に最大 limit 件返す.
 
     フィルタは fetched_at 基準 (収集が止まっていた日の翌朝も拾える)。
-    並びは prescore 降順 → fetched_at 降順 (新しい方が先)。
+    並びは編集ゲートの資格あり群 → 資格なし群 (T76)。各群の中は
+    prescore 降順 → fetched_at 降順 (新しい方が先)。
     直近 RECENTLY_AIRED_LOOKBACK_DAYS 日以内に selected=True で放送済みの item_id は
     候補プールから除外する (Issue #95)。
     """
@@ -202,4 +208,18 @@ def extract_candidates(
     # prescore 降順、同点は fetched_at 降順 (安定ソートの 2 段重ね)
     ordered = sorted(candidates, key=lambda c: c.fetched_at, reverse=True)
     ordered = sorted(ordered, key=lambda c: c.prescore, reverse=True)
-    return ordered[:limit]
+
+    # T76: 上限で切る前に編集ゲートの資格で 2 群に分け、資格ありを先に詰める。
+    # 資格なし (裏付けのない Tier3/4) が枠を埋めて Tier1/2 を押し出すと、
+    # 後段の select で全滅して話題が 1 本しか残らない (2026-12-22 本番)。
+    counts_by_hash = corroboration_counts_by_hash(
+        session, (c.canonical_url_hash for c in ordered)
+    )
+    eligible = [
+        c
+        for c in ordered
+        if passes_editorial_gate(c.tier, corroboration_of(counts_by_hash, c.canonical_url_hash))
+    ]
+    eligible_ids = {c.item_id for c in eligible}
+    ineligible = [c for c in ordered if c.item_id not in eligible_ids]
+    return (eligible + ineligible)[:limit]

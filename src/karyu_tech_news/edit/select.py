@@ -12,6 +12,7 @@ Sprint 1B Ticket T16。判定済みトピックから最終 3-5 本を選ぶ
 """
 from __future__ import annotations
 
+from karyu_tech_news.edit.gate import passes_editorial_gate
 from karyu_tech_news.edit.judge import JudgedTopic
 
 SELECT_MAX = 5  # FR-080: 3-5 本。候補が薄い日は少なくなることを許容
@@ -29,7 +30,7 @@ _PASSES: tuple[tuple[bool, bool], ...] = (
 
 def _passes_editorial_gate(topic: JudgedTopic) -> bool:
     """Tier1/2 は単独採用可。Tier3/4 は独立 2 ソース必須 (editorial-policy §4)."""
-    return topic.candidate.tier <= 2 or topic.corroboration_count >= 2
+    return passes_editorial_gate(topic.candidate.tier, topic.corroboration_count)
 
 
 def select_topics(judged: list[JudgedTopic]) -> list[JudgedTopic]:
