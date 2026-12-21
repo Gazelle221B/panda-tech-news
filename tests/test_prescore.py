@@ -63,6 +63,7 @@ def _add_item(
     fetched_at: datetime = NOW,
     published_at: datetime | None = None,
     key_suffix: str = "",
+    canonical_url_hash: str = "",
 ) -> None:
     session.add(
         Item(
@@ -75,7 +76,7 @@ def _add_item(
             published_at=published_at,
             fetched_at=fetched_at,
             raw_json="{}",
-            canonical_url_hash="",
+            canonical_url_hash=canonical_url_hash,
         )
     )
     session.flush()
@@ -355,3 +356,67 @@ def test_extract_candidates_logs_excluded_count(
         extract_candidates(session, now=NOW)
 
     assert any("excluded 1" in record.message for record in caplog.records)
+
+
+# ---------- T76: 編集ゲートの資格ありを先に詰める ----------
+
+THICK = "这是一段足够长的摘要内容，用来确保不会触发薄摘要的减分规则。" * 2
+
+
+def test_eligible_tier2_not_crowded_out_by_ineligible_tier3(session: Session) -> None:
+    """2026-12-22 本番の再現: 要約の厚い Tier3 が上位を埋め、薄い Tier2 が 40 件から漏れていた."""
+    _add_source(session, "community", tier=SourceTier.COMMUNITY)
+    _add_source(session, "media", tier=SourceTier.SEMI_OFFICIAL)
+    for i in range(45):
+        _add_item(session, "community", f"c{i}", summary=THICK)
+    for i in range(13):
+        _add_item(session, "media", f"m{i}", summary="短")
+    result = extract_candidates(session, now=NOW, limit=40)
+    assert len(result) == 40
+    assert sum(1 for c in result if c.source_id == "media") == 13
+    assert sum(1 for c in result if c.source_id == "community") == 27
+    # 資格ありが先頭に並ぶ
+    assert all(c.source_id == "media" for c in result[:13])
+
+
+def test_corroborated_tier3_is_eligible(session: Session) -> None:
+    _add_source(session, "community", tier=SourceTier.COMMUNITY)
+    _add_source(session, "community2", tier=SourceTier.COMMUNITY)
+    _add_item(session, "community", "plain", summary=THICK + "漏洞")
+    _add_item(session, "community", "dup", summary="短", canonical_url_hash="h1")
+    _add_item(session, "community2", "dup2", summary="短", canonical_url_hash="h1")
+    result = extract_candidates(session, now=NOW, limit=2)
+    # 裏付け 2 の 2 件が、スコアの高い単独 Tier3 より先に入る
+    assert {c.title for c in result} == {"dup", "dup2"}
+
+
+def test_same_source_duplicate_is_not_corroboration(session: Session) -> None:
+    _add_source(session, "community", tier=SourceTier.COMMUNITY)
+    _add_item(session, "community", "a", summary=THICK + "漏洞")
+    _add_item(session, "community", "b", summary="短", canonical_url_hash="h2")
+    _add_item(session, "community", "b", summary="短", canonical_url_hash="h2", key_suffix="x")
+    result = extract_candidates(session, now=NOW, limit=1)
+    assert result[0].title == "a"
+
+
+def test_no_ineligible_when_eligible_exceeds_limit(session: Session) -> None:
+    _add_source(session, "official", tier=SourceTier.OFFICIAL)
+    _add_source(session, "community", tier=SourceTier.COMMUNITY)
+    for i in range(5):
+        _add_item(session, "official", f"o{i}", summary="短")
+    for i in range(5):
+        _add_item(session, "community", f"c{i}", summary=THICK + "漏洞")
+    result = extract_candidates(session, now=NOW, limit=3)
+    assert [c.source_id for c in result] == ["official"] * 3
+
+
+def test_order_within_groups_is_prescore_then_fetched_at(session: Session) -> None:
+    _add_source(session, "official", tier=SourceTier.OFFICIAL)
+    _add_source(session, "community", tier=SourceTier.COMMUNITY)
+    _add_item(session, "official", "old", summary=THICK, fetched_at=NOW - timedelta(hours=2))
+    _add_item(session, "official", "new", summary=THICK, fetched_at=NOW - timedelta(hours=1))
+    _add_item(session, "official", "hot", summary=THICK + "漏洞", fetched_at=NOW - timedelta(hours=3))
+    _add_item(session, "community", "c-low", summary="短")
+    _add_item(session, "community", "c-high", summary=THICK + "漏洞")
+    result = extract_candidates(session, now=NOW)
+    assert [c.title for c in result] == ["hot", "new", "old", "c-high", "c-low"]

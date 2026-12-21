@@ -16,12 +16,11 @@ from enum import StrEnum
 from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from karyu_tech_news.edit.gate import corroboration_counts_by_hash, corroboration_of
 from karyu_tech_news.edit.prescore import ScoredCandidate
 from karyu_tech_news.llm.client import LLMResponse
-from karyu_tech_news.store.schema import Item
 
 logger = logging.getLogger(__name__)
 
@@ -161,20 +160,10 @@ def corroboration_counts(
 
     hash が空 (link 無し) のものは裏取り照合できないので 1 (自分自身のみ)。
     """
-    hashes = {c.canonical_url_hash for c in candidates if c.canonical_url_hash}
-    counts_by_hash: dict[str, int] = {}
-    if hashes:
-        rows = session.execute(
-            select(Item.canonical_url_hash, func.count(func.distinct(Item.source_id)))
-            .where(Item.canonical_url_hash.in_(hashes))
-            .group_by(Item.canonical_url_hash)
-        ).all()
-        counts_by_hash = {str(h): int(n) for h, n in rows}
-
-    return {
-        c.item_id: counts_by_hash.get(c.canonical_url_hash, 1) if c.canonical_url_hash else 1
-        for c in candidates
-    }
+    counts_by_hash = corroboration_counts_by_hash(
+        session, (c.canonical_url_hash for c in candidates)
+    )
+    return {c.item_id: corroboration_of(counts_by_hash, c.canonical_url_hash) for c in candidates}
 
 
 def judge_topics(
